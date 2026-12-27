@@ -1,0 +1,42 @@
+# Architecture
+
+## Startup Lifecycle (Zero-Background Model)
+1. Entry point (`main.rs`) captures `Instant::now()` and parses CLI flags (`--group`, `--data-dir`, `--bench`).
+2. Initializes COM (apartment-threaded) and sets `PerMonitorV2` DPI awareness.
+3. Sets process `AppUserModelID` to `angru.group.<id>` so Windows 11 maps each group to its own taskbar button.
+4. **Single-Instance Toggle:** Searches for an existing window titled `angru::<id>`. If found, posts `WM_CLOSE` to it and exits immediately (clicking the pinned icon toggles open/close cleanly).
+5. Loads `data/config.json` and `data/groups/<id>.json` (creates defaults if missing).
+6. Computes flyout position via cursor position + monitor `rcWork` vs `rcMonitor` edge detection.
+7. Creates borderless `WS_POPUP` window (`WS_EX_TOPMOST | WS_EX_TOOLWINDOW`), applies DWM rounded corners, immersive dark/light mode, and Acrylic transient backdrop.
+8. Initializes Direct2D (`ID2D1HwndRenderTarget` with `D2D1_RENDER_TARGET_TYPE_SOFTWARE` to skip ~70–90 ms of D3D11/DXGI hardware init) + DirectWrite + reusable text formats and renders Frame 1 once via `UpdateWindow`.
+
+## Dynamic 2×2 Composite Group Icon (`src/icons/composite.rs`)
+Each group's taskbar shortcut (`.lnk`) uses an auto-generated multi-size 32-bit `.ico` (`32×32`, `48×48`, `64×64`) saved at `data/cache/group_icons/<group_id>.ico`:
+- Displays up to the group's first 4 shortcuts in a **2×2 grid** inside a rounded dark-slate box with a subtle 1px border (or 4 Fluent accent squares when empty).
+- Supports app/folder/custom `.bgra` icons (bilinear downsampling) **and** color emojis (rasterized on demand via Direct2D WIC bitmap target + `Segoe UI Emoji`).
+- Regenerated **only** when items/icons change or when creating a `.lnk` shortcut, calling `SHChangeNotify(SHCNE_ASSOCCHANGED)` so Windows Explorer refreshes the icon—**zero startup overhead**.
+
+## Zero-Decode Icon Cache (`.bgra`)
+Standard PNG/ICO decoding adds unnecessary CPU and crate bloat. Instead, `angru` extracts icons **once when added**:
+- **Shell icons (`.exe`, `.lnk`, folders, files):** `SHGetFileInfoW` / `SHGetImageList(SHIL_EXTRALARGE)` → `HICON` → 32-bit DIB section (mask-derived alpha fallback for legacy icons) → premultiplied BGRA.
+- **Custom images (`.ico`, `.png`, `.jpg`, `.bmp`, `.webp`):** Decoded via built-in Windows Imaging Component (`IWICImagingFactory`) → scaled to `64×64` → converted to `GUID_WICPixelFormat32bppPBGRA`.
+- **Disk format (`data/cache/icons/<fnv1a64>.bgra`):**
+  - Bytes `0..4`: `u32` little-endian width
+  - Bytes `4..8`: `u32` little-endian height
+  - Bytes `8..`: raw premultiplied BGRA pixels passed directly to `ID2D1RenderTarget::CreateBitmap`.
+- **Emoji icons:** Bypass the icon cache completely and render directly via `Segoe UI Emoji` with `D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT`.
+
+## Hybrid UI Strategy
+- **Main Flyout:** Custom Direct2D + DirectWrite surface for ultra-fast startup, crisp typography, smooth color emoji rendering, and Fluent Acrylic styling.
+- **Layout Engine (`src/ui/layout.rs`):** Pure deterministic geometry & hit-testing separated from Win32 window state so it is directly unit-testable.
+- **Dialogs & Context Menus:** Lightweight native Win32 dialogs (`Segoe UI`) and `TrackPopupMenuEx` popup menus—zero startup cost because they are only created when invoked.
+
+## Lazy Desktop Tab
+- Never scanned during startup when another tab is active.
+- Scans `FOLDERID_Desktop` and `FOLDERID_PublicDesktop` only when the user switches to the Desktop tab.
+- Uses combined directory modification time (`mtime`) stored in `data/cache/desktop_index.json` to skip re-scanning when unchanged.
+
+## Internationalization (i18n)
+- 19 languages compiled directly into `.rodata` as `const Strings` structs.
+- Zero `HashMap` lookups, zero runtime file parsing, compile-time guarantee that every language defines every key.
+- Auto-detection via `GetUserDefaultUILanguage()` with English fallback.

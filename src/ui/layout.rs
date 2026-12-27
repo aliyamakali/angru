@@ -1,0 +1,814 @@
+use crate::model::storage::GroupedSection;
+use crate::model::{SortMode, SystemShortcutKind, TileSize, ViewMode};
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RectF {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl RectF {
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+
+    pub fn contains(&self, px: f32, py: f32) -> bool {
+        px >= self.x && px <= self.right() && py >= self.y && py <= self.bottom()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HitTarget {
+    SearchBox,
+    SearchClear,
+    SearchToggle,
+    AddButton,
+    SortModeBtn(SortMode),
+    TileSizeToggle,
+    ViewModeToggle,
+    PinButton,
+    SettingsButton,
+    Tab(usize),
+    DesktopTab,
+    StartMenuTab,
+    NewTabButton,
+    Tile(usize), // index into underlying tab items Vec
+    AddTile,
+    SystemShortcut(SystemShortcutKind),
+    GridArea,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabDisplayMode {
+    Full,
+    IconOnly,
+}
+
+#[derive(Debug, Clone)]
+pub struct TabRect {
+    pub rect: RectF,
+    pub target: TabSlot,
+    pub display_mode: TabDisplayMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabSlot {
+    User(usize),
+    Desktop,
+    StartMenu,
+    NewTab,
+}
+
+#[derive(Debug, Clone)]
+pub struct TileRect {
+    pub rect: RectF,
+    pub item_index: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct SectionHeaderRect {
+    pub rect: RectF,
+    pub label: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct SystemBtnRect {
+    pub rect: RectF,
+    pub kind: SystemShortcutKind,
+}
+
+#[derive(Debug, Clone)]
+pub struct SortBtnRect {
+    pub rect: RectF,
+    pub mode: SortMode,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Layout {
+    pub width: f32,
+    pub height: f32,
+    // Row 1: folder-style tabs at the very top + pin & settings
+    pub tab_bar_rect: RectF,
+    pub tabs: Vec<TabRect>,
+    pub pin_btn_rect: RectF,
+    pub settings_btn_rect: RectF,
+    // Row 2: full-width compact search
+    pub top_bar_rect: RectF,
+    pub search_rect: RectF,
+    pub search_clear_rect: RectF,
+    pub add_btn_rect: RectF,
+    // Row 3: mini content sub-bar (item count + tiny search/add/sort/view-mode icons)
+    pub sub_bar_rect: RectF,
+    pub search_toggle_rect: RectF,
+    pub sort_btns: Vec<SortBtnRect>,
+    pub tile_size_btn_rect: RectF,
+    pub view_toggle_rect: RectF,
+    // Row 4: tightly packed grid or list viewport
+    pub grid_viewport: RectF,
+    pub tiles: Vec<TileRect>,
+    pub add_tile_rect: Option<RectF>,
+    pub section_headers: Vec<SectionHeaderRect>,
+    pub content_height: f32,
+    pub scroll_y: f32,
+    // Row 5: slim footer with tooltips + system shortcuts
+    pub footer_rect: RectF,
+    pub system_btns: Vec<SystemBtnRect>,
+}
+
+pub struct LayoutInput<'a> {
+    pub width: f32,
+    pub height: f32,
+    pub show_search_bar: bool,
+    pub has_search_text: bool,
+    pub tile_size: TileSize,
+    pub view_mode: ViewMode,
+    pub tab_labels: &'a [String],
+    pub ordered_tabs: &'a [TabSlot],
+    pub active_tab_slot: TabSlot,
+    pub desktop_tab_label: &'a str,
+    pub start_menu_tab_label: &'a str,
+    pub enabled_system_shortcuts: &'a [SystemShortcutKind],
+    pub flat_indices: &'a [usize],
+    pub grouped_sections: Option<&'a [GroupedSection]>,
+    pub show_add_tile: bool,
+    pub scroll_y: f32,
+}
+
+pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
+    let w = inp.width.max(185.0);
+    let h = inp.height.max(180.0);
+    let pad = 6.0;
+
+    // 1. Row 1: ultra-compact folder-style tab strip at the very top (26px)
+    let tab_bar_h = 26.0;
+    let tab_bar_rect = RectF::new(0.0, 0.0, w, tab_bar_h);
+    let tiny_w = 22.0;
+    let tiny_h = 20.0;
+    let tiny_y = 3.0;
+    let settings_btn_rect = RectF::new(w - pad - tiny_w, tiny_y, tiny_w, tiny_h);
+    let pin_btn_rect = RectF::new(settings_btn_rect.x - 3.0 - tiny_w, tiny_y, tiny_w, tiny_h);
+
+    let plus_w = 20.0;
+    let mut tabs = Vec::with_capacity(inp.ordered_tabs.len() + 1);
+    tabs.push(TabRect {
+        rect: RectF::new(pad, 3.0, plus_w, tab_bar_h - 6.0),
+        target: TabSlot::NewTab,
+        display_mode: TabDisplayMode::Full,
+    });
+
+    let tx_start = pad + plus_w + 3.0;
+    let max_tx = pin_btn_rect.x - 4.0;
+    let avail_w = (max_tx - tx_start).max(24.0);
+    let tab_gap = 2.0;
+
+    let mut candidates: Vec<(TabSlot, f32, f32)> = Vec::with_capacity(inp.ordered_tabs.len());
+    for &slot in inp.ordered_tabs {
+        match slot {
+            TabSlot::User(i) => {
+                let label = inp.tab_labels.get(i).map(|s| s.as_str()).unwrap_or("");
+                let full_w = estimate_pill_width(label, 12.0, 32.0, 82.0);
+                candidates.push((slot, full_w, full_w));
+            }
+            TabSlot::Desktop => {
+                let full_w = estimate_pill_width(inp.desktop_tab_label, 24.0, 48.0, 96.0);
+                candidates.push((slot, full_w, 26.0));
+            }
+            TabSlot::StartMenu => {
+                let full_w = estimate_pill_width(inp.start_menu_tab_label, 24.0, 46.0, 92.0);
+                candidates.push((slot, full_w, 26.0));
+            }
+            TabSlot::NewTab => {}
+        }
+    }
+
+    if !candidates.is_empty() {
+        let full_gaps = (candidates.len().saturating_sub(1)) as f32 * tab_gap;
+        let full_sum: f32 = candidates.iter().map(|(_, fw, _)| *fw).sum();
+
+        if full_sum + full_gaps <= avail_w {
+            // Tier 1: Spacious — show full icon + label for all tabs
+            let mut tx = tx_start;
+            for (slot, fw, _) in candidates {
+                tabs.push(TabRect {
+                    rect: RectF::new(tx, 3.0, fw, tab_bar_h - 3.0),
+                    target: slot,
+                    display_mode: TabDisplayMode::Full,
+                });
+                tx += fw + tab_gap;
+            }
+        } else {
+            // Tier 2: Compact — virtual tabs turn icon-only; user tabs shrink/truncate if needed
+            let min_icon_w = 22.0;
+            let min_user_w = 22.0;
+            let min_w_for = |slot: TabSlot| match slot {
+                TabSlot::Desktop | TabSlot::StartMenu => min_icon_w,
+                _ => min_user_w,
+            };
+
+            while candidates.len() > 1 {
+                let gaps = (candidates.len() - 1) as f32 * tab_gap;
+                let min_total: f32 = candidates.iter().map(|(s, _, _)| min_w_for(*s)).sum::<f32>() + gaps;
+                if min_total <= avail_w {
+                    break;
+                }
+                // Drop the last non-active tab so the active tab is always preserved
+                if let Some(pos) = candidates.iter().rposition(|(s, _, _)| *s != inp.active_tab_slot) {
+                    candidates.remove(pos);
+                } else {
+                    break;
+                }
+            }
+
+            let n = candidates.len();
+            let gaps = (n.saturating_sub(1)) as f32 * tab_gap;
+            let n_virt = candidates
+                .iter()
+                .filter(|(s, _, _)| matches!(s, TabSlot::Desktop | TabSlot::StartMenu))
+                .count();
+            let n_user = n.saturating_sub(n_virt);
+            let icon_w = if n_virt as f32 * 26.0 + n_user as f32 * min_user_w + gaps <= avail_w {
+                26.0
+            } else {
+                min_icon_w
+            };
+            let rem_user = (avail_w - gaps - n_virt as f32 * icon_w).max(0.0);
+            let sum_user_nat: f32 = candidates
+                .iter()
+                .filter(|(s, _, _)| matches!(s, TabSlot::User(_)))
+                .map(|(_, fw, _)| *fw)
+                .sum();
+            let user_scale = if n_user > 0 && sum_user_nat > rem_user && sum_user_nat > 0.0 {
+                (rem_user / sum_user_nat).min(1.0)
+            } else {
+                1.0
+            };
+
+            let mut tx = tx_start;
+            let last_idx = n - 1;
+            for (idx, (slot, fw, _)) in candidates.into_iter().enumerate() {
+                let (mut tw, display_mode) = match slot {
+                    TabSlot::Desktop | TabSlot::StartMenu => (icon_w, TabDisplayMode::IconOnly),
+                    _ => ((fw * user_scale).max(min_user_w), TabDisplayMode::Full),
+                };
+                if idx == last_idx && tx + tw > max_tx {
+                    tw = (max_tx - tx).max(min_w_for(slot));
+                }
+                tabs.push(TabRect {
+                    rect: RectF::new(tx, 3.0, tw, tab_bar_h - 3.0),
+                    target: slot,
+                    display_mode,
+                });
+                tx += tw + tab_gap;
+            }
+        }
+    }
+
+    // 2. Row 2: collapsible full-width compact search box (32px when active, 0px when hidden)
+    let top_y = tab_bar_h;
+    let (top_h, top_bar_rect, search_rect, search_clear_rect) = if inp.show_search_bar {
+        let th = 32.0;
+        let ctrl_h = 24.0;
+        let ctrl_y = top_y + (th - ctrl_h) * 0.5;
+        let sr = RectF::new(pad, ctrl_y, (w - pad * 2.0).max(80.0), ctrl_h);
+        let scr = if inp.has_search_text {
+            RectF::new(sr.right() - 22.0, ctrl_y + 2.0, 20.0, ctrl_h - 4.0)
+        } else {
+            RectF::default()
+        };
+        (th, RectF::new(0.0, top_y, w, th), sr, scr)
+    } else {
+        (0.0, RectF::default(), RectF::default(), RectF::default())
+    };
+
+    // 3. Row 3: mini content sub-bar (22px) with search toggle + '+' add + tiny sort icons + grid/list toggle
+    let sub_y = top_y + top_h;
+    let sub_h = 22.0;
+    let sub_bar_rect = RectF::new(0.0, sub_y, w, sub_h);
+    let mini_w = 19.0;
+    let mini_h = 18.0;
+    let mini_y = sub_y + (sub_h - mini_h) * 0.5;
+    let mini_gap = 2.0;
+
+    let view_toggle_rect = RectF::new(w - pad - mini_w, mini_y, mini_w, mini_h);
+    let (tile_size_btn_rect, sort_right) = if inp.view_mode == ViewMode::Grid {
+        let r = RectF::new(view_toggle_rect.x - mini_gap - mini_w, mini_y, mini_w, mini_h);
+        (r, r.x - 4.0)
+    } else {
+        (RectF::default(), view_toggle_rect.x - 4.0)
+    };
+    let sort_modes = [
+        SortMode::MostRecent,
+        SortMode::Grouped,
+        SortMode::Alphabetical,
+        SortMode::Manual,
+    ];
+    let mut sort_btns = Vec::with_capacity(4);
+    let mut bx = sort_right;
+    for &mode in sort_modes.iter().rev() {
+        bx -= mini_w;
+        sort_btns.push(SortBtnRect {
+            rect: RectF::new(bx, mini_y, mini_w, mini_h),
+            mode,
+        });
+        bx -= mini_gap;
+    }
+    sort_btns.reverse();
+    let add_btn_x = sort_btns
+        .first()
+        .map(|s| s.rect.x - 4.0 - mini_w)
+        .unwrap_or(sort_right - mini_w);
+    let add_btn_rect = RectF::new(add_btn_x, mini_y, mini_w, mini_h);
+    let search_toggle_rect = RectF::new(add_btn_rect.x - mini_gap - mini_w, mini_y, mini_w, mini_h);
+
+    // 4. Row 5: ultra-slim footer (26px)
+    let footer_h = 26.0;
+    let footer_rect = RectF::new(0.0, h - footer_h, w, footer_h);
+    let mut system_btns = Vec::new();
+    let sys_size = 22.0;
+    let sys_gap = 2.0;
+    let mut sx = w - pad;
+    for &kind in inp.enabled_system_shortcuts.iter().rev() {
+        sx -= sys_size;
+        if sx < pad + 26.0 {
+            break;
+        }
+        system_btns.push(SystemBtnRect {
+            rect: RectF::new(sx, footer_rect.y + 2.0, sys_size, sys_size),
+            kind,
+        });
+        sx -= sys_gap;
+    }
+    system_btns.reverse();
+
+    // 5. Row 4: tightly packed scrollable viewport
+    let grid_y = sub_y + sub_h;
+    let grid_h = (footer_rect.y - grid_y).max(40.0);
+    let grid_viewport = RectF::new(0.0, grid_y, w, grid_h);
+
+    let mut raw_tiles: Vec<TileRect> = Vec::new();
+    let mut raw_headers: Vec<SectionHeaderRect> = Vec::new();
+    let mut raw_add_tile: Option<RectF> = None;
+    let mut cur_y = 4.0;
+
+    match inp.view_mode {
+        ViewMode::Grid => {
+            let (tile_w, tile_h, col_gap, row_gap) = match inp.tile_size {
+                TileSize::Compact => (56.0, 52.0, 2.0, 2.0),
+                TileSize::Normal => (64.0, 58.0, 3.0, 3.0),
+                TileSize::Large => (76.0, 68.0, 4.0, 4.0),
+            };
+            let inner_w = (w - pad * 2.0).max(tile_w);
+            let cols = (((inner_w + col_gap) / (tile_w + col_gap)).floor() as usize).max(1);
+            let used_row_w = cols as f32 * tile_w + (cols.saturating_sub(1)) as f32 * col_gap;
+            let start_x = pad + ((inner_w - used_row_w) * 0.5).max(0.0);
+
+            if let Some(sections) = inp.grouped_sections {
+                for section in sections {
+                    if section.item_indices.is_empty() {
+                        continue;
+                    }
+                    raw_headers.push(SectionHeaderRect {
+                        rect: RectF::new(start_x, cur_y, used_row_w, 20.0),
+                        label: section.label.clone(),
+                        count: section.item_indices.len(),
+                    });
+                    cur_y += 22.0;
+                    for (pos, &item_idx) in section.item_indices.iter().enumerate() {
+                        let col = pos % cols;
+                        let row = pos / cols;
+                        raw_tiles.push(TileRect {
+                            rect: RectF::new(
+                                start_x + col as f32 * (tile_w + col_gap),
+                                cur_y + row as f32 * (tile_h + row_gap),
+                                tile_w,
+                                tile_h,
+                            ),
+                            item_index: item_idx,
+                        });
+                    }
+                    let rows = (section.item_indices.len() + cols - 1) / cols;
+                    cur_y += rows as f32 * tile_h + rows.saturating_sub(1) as f32 * row_gap + 8.0;
+                }
+                if inp.show_add_tile {
+                    let cand = RectF::new(start_x, cur_y, tile_w, tile_h);
+                    if cand.bottom() <= grid_h + 1.0 {
+                        raw_add_tile = Some(cand);
+                    }
+                }
+            } else {
+                for (pos, &item_idx) in inp.flat_indices.iter().enumerate() {
+                    let col = pos % cols;
+                    let row = pos / cols;
+                    raw_tiles.push(TileRect {
+                        rect: RectF::new(
+                            start_x + col as f32 * (tile_w + col_gap),
+                            cur_y + row as f32 * (tile_h + row_gap),
+                            tile_w,
+                            tile_h,
+                        ),
+                        item_index: item_idx,
+                    });
+                }
+                if inp.show_add_tile {
+                    let pos = inp.flat_indices.len();
+                    let col = pos % cols;
+                    let row = pos / cols;
+                    let cand = RectF::new(
+                        start_x + col as f32 * (tile_w + col_gap),
+                        cur_y + row as f32 * (tile_h + row_gap),
+                        tile_w,
+                        tile_h,
+                    );
+                    if col != 0 || cand.bottom() <= grid_h + 1.0 {
+                        raw_add_tile = Some(cand);
+                    }
+                }
+                let total = inp.flat_indices.len();
+                if total > 0 {
+                    let rows = (total + cols - 1) / cols;
+                    cur_y += rows as f32 * tile_h + rows.saturating_sub(1) as f32 * row_gap + 6.0;
+                }
+            }
+        }
+        ViewMode::List => {
+            let row_w = (w - pad * 2.0).max(100.0);
+            let row_h = 30.0;
+            let row_gap = 2.0;
+
+            if let Some(sections) = inp.grouped_sections {
+                for section in sections {
+                    if section.item_indices.is_empty() {
+                        continue;
+                    }
+                    raw_headers.push(SectionHeaderRect {
+                        rect: RectF::new(pad, cur_y, row_w, 20.0),
+                        label: section.label.clone(),
+                        count: section.item_indices.len(),
+                    });
+                    cur_y += 22.0;
+                    for &item_idx in &section.item_indices {
+                        raw_tiles.push(TileRect {
+                            rect: RectF::new(pad, cur_y, row_w, row_h),
+                            item_index: item_idx,
+                        });
+                        cur_y += row_h + row_gap;
+                    }
+                    cur_y += 4.0;
+                }
+                if inp.show_add_tile {
+                    let cand = RectF::new(pad, cur_y, row_w, row_h);
+                    if cand.bottom() <= grid_h + 1.0 {
+                        raw_add_tile = Some(cand);
+                    }
+                }
+            } else {
+                for &item_idx in inp.flat_indices {
+                    raw_tiles.push(TileRect {
+                        rect: RectF::new(pad, cur_y, row_w, row_h),
+                        item_index: item_idx,
+                    });
+                    cur_y += row_h + row_gap;
+                }
+                if inp.show_add_tile {
+                    let cand = RectF::new(pad, cur_y, row_w, row_h);
+                    if cand.bottom() <= grid_h + 1.0 {
+                        raw_add_tile = Some(cand);
+                    }
+                }
+            }
+        }
+    }
+
+    let content_height = cur_y;
+    let max_scroll = (content_height - grid_h).max(0.0);
+    let scroll_y = inp.scroll_y.clamp(0.0, max_scroll);
+
+    let tiles = raw_tiles
+        .into_iter()
+        .map(|mut t| {
+            t.rect.y += grid_y - scroll_y;
+            t
+        })
+        .collect();
+    let add_tile_rect = raw_add_tile.map(|mut r| {
+        r.y += grid_y - scroll_y;
+        r
+    });
+    let section_headers = raw_headers
+        .into_iter()
+        .map(|mut h| {
+            h.rect.y += grid_y - scroll_y;
+            h
+        })
+        .collect();
+
+    Layout {
+        width: w,
+        height: h,
+        tab_bar_rect,
+        tabs,
+        pin_btn_rect,
+        settings_btn_rect,
+        top_bar_rect,
+        search_rect,
+        search_clear_rect,
+        add_btn_rect,
+        sub_bar_rect,
+        search_toggle_rect,
+        sort_btns,
+        tile_size_btn_rect,
+        view_toggle_rect,
+        grid_viewport,
+        tiles,
+        add_tile_rect,
+        section_headers,
+        content_height,
+        scroll_y,
+        footer_rect,
+        system_btns,
+    }
+}
+
+impl Layout {
+    pub fn hit_test(&self, px: f32, py: f32) -> HitTarget {
+        if self.pin_btn_rect.contains(px, py) {
+            return HitTarget::PinButton;
+        }
+        if self.settings_btn_rect.contains(px, py) {
+            return HitTarget::SettingsButton;
+        }
+        for tab in &self.tabs {
+            if tab.rect.contains(px, py) {
+                return match tab.target {
+                    TabSlot::User(i) => HitTarget::Tab(i),
+                    TabSlot::Desktop => HitTarget::DesktopTab,
+                    TabSlot::StartMenu => HitTarget::StartMenuTab,
+                    TabSlot::NewTab => HitTarget::NewTabButton,
+                };
+            }
+        }
+        if self.search_clear_rect.w > 0.0 && self.search_clear_rect.contains(px, py) {
+            return HitTarget::SearchClear;
+        }
+        if self.search_rect.w > 0.0 && self.search_rect.contains(px, py) {
+            return HitTarget::SearchBox;
+        }
+        if self.search_toggle_rect.contains(px, py) {
+            return HitTarget::SearchToggle;
+        }
+        if self.add_btn_rect.contains(px, py) {
+            return HitTarget::AddButton;
+        }
+        if self.view_toggle_rect.contains(px, py) {
+            return HitTarget::ViewModeToggle;
+        }
+        if self.tile_size_btn_rect.w > 0.0 && self.tile_size_btn_rect.contains(px, py) {
+            return HitTarget::TileSizeToggle;
+        }
+        for sb in &self.sort_btns {
+            if sb.rect.contains(px, py) {
+                return HitTarget::SortModeBtn(sb.mode);
+            }
+        }
+        for btn in &self.system_btns {
+            if btn.rect.contains(px, py) {
+                return HitTarget::SystemShortcut(btn.kind);
+            }
+        }
+        if self.grid_viewport.contains(px, py) {
+            for tile in &self.tiles {
+                if tile.rect.contains(px, py) {
+                    return HitTarget::Tile(tile.item_index);
+                }
+            }
+            if let Some(add_r) = self.add_tile_rect {
+                if add_r.contains(px, py) {
+                    return HitTarget::AddTile;
+                }
+            }
+            return HitTarget::GridArea;
+        }
+        HitTarget::None
+    }
+
+    pub fn max_scroll(&self) -> f32 {
+        (self.content_height - self.grid_viewport.h).max(0.0)
+    }
+}
+
+fn estimate_pill_width(text: &str, pad_x: f32, min_w: f32, max_w: f32) -> f32 {
+    let chars = text.chars().count() as f32;
+    (chars * 5.6 + pad_x).clamp(min_w, max_w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_top_tab_layout_and_list_view() {
+        let tabs = vec!["Genel".to_string(), "Oyun".to_string()];
+        let ordered = vec![
+            TabSlot::User(0),
+            TabSlot::User(1),
+            TabSlot::Desktop,
+            TabSlot::StartMenu,
+        ];
+        let sys = vec![SystemShortcutKind::ThisPc, SystemShortcutKind::RecycleBin];
+        let indices: Vec<usize> = (0..35).collect();
+
+        let grid = compute_layout(&LayoutInput {
+            width: 390.0,
+            height: 360.0,
+            show_search_bar: true,
+            has_search_text: true,
+            tile_size: TileSize::Normal,
+            view_mode: ViewMode::Grid,
+            tab_labels: &tabs,
+            ordered_tabs: &ordered,
+            active_tab_slot: TabSlot::User(0),
+            desktop_tab_label: "Masaüstü",
+            start_menu_tab_label: "Başlat",
+            enabled_system_shortcuts: &sys,
+            flat_indices: &indices,
+            grouped_sections: None,
+            show_add_tile: true,
+            scroll_y: 9999.0,
+        });
+
+        // Wide window (390px): Desktop & Start Menu display full icon + text
+        let desk_tab = grid.tabs.iter().find(|t| t.target == TabSlot::Desktop).unwrap();
+        let start_tab = grid.tabs.iter().find(|t| t.target == TabSlot::StartMenu).unwrap();
+        assert_eq!(desk_tab.display_mode, TabDisplayMode::Full);
+        assert_eq!(start_tab.display_mode, TabDisplayMode::Full);
+
+        // Tabs are at the very top (y < 28), with '+' new-tab button on the far left
+        assert_eq!(grid.tabs[0].target, TabSlot::NewTab);
+        assert!(grid.tabs[0].rect.x < grid.tabs[1].rect.x);
+        assert_eq!(
+            grid.hit_test(grid.tabs[0].rect.x + 5.0, grid.tabs[0].rect.y + 5.0),
+            HitTarget::NewTabButton
+        );
+        assert!(grid.tabs[0].rect.y < 10.0);
+        // Full-width search box spans Row 2 edge-to-edge
+        assert!(grid.search_rect.x <= 8.0);
+        assert!(grid.scroll_y <= grid.max_scroll() + 0.01 && grid.scroll_y > 0.0);
+
+        assert!(grid.search_rect.right() > grid.width - 12.0);
+        let ab = &grid.add_btn_rect;
+        assert!(grid.sub_bar_rect.contains(ab.x + 5.0, ab.y + 5.0));
+        assert!(ab.right() <= grid.sort_btns[0].rect.x);
+        assert_eq!(grid.hit_test(ab.x + 5.0, ab.y + 5.0), HitTarget::AddButton);
+        let vt = &grid.view_toggle_rect;
+        assert_eq!(grid.hit_test(vt.x + 5.0, vt.y + 5.0), HitTarget::ViewModeToggle);
+        let ts = &grid.tile_size_btn_rect;
+        assert!(ts.w > 0.0);
+        assert_eq!(grid.hit_test(ts.x + 5.0, ts.y + 5.0), HitTarget::TileSizeToggle);
+        let sb0 = &grid.sort_btns[0];
+        assert_eq!(
+            grid.hit_test(sb0.rect.x + 5.0, sb0.rect.y + 5.0),
+            HitTarget::SortModeBtn(SortMode::MostRecent)
+        );
+        let set_b = &grid.settings_btn_rect;
+        assert_eq!(
+            grid.hit_test(set_b.x + 5.0, set_b.y + 5.0),
+            HitTarget::SettingsButton
+        );
+
+        let list = compute_layout(&LayoutInput {
+            width: 390.0,
+            height: 360.0,
+            show_search_bar: false,
+            has_search_text: false,
+            tile_size: TileSize::Normal,
+            view_mode: ViewMode::List,
+            tab_labels: &tabs,
+            ordered_tabs: &ordered,
+            active_tab_slot: TabSlot::User(0),
+            desktop_tab_label: "Masaüstü",
+            start_menu_tab_label: "Başlat",
+            enabled_system_shortcuts: &sys,
+            flat_indices: &indices,
+            grouped_sections: None,
+            show_add_tile: true,
+            scroll_y: 0.0,
+        });
+        assert!(list.tiles[0].rect.w > 300.0);
+        assert_eq!(list.tiles[0].rect.h, 30.0);
+        assert_eq!(list.tile_size_btn_rect.w, 0.0);
+        assert_eq!(list.top_bar_rect.h, 0.0);
+        assert_eq!(list.search_rect.w, 0.0);
+        assert_eq!(
+            list.hit_test(list.search_toggle_rect.x + 5.0, list.search_toggle_rect.y + 5.0),
+            HitTarget::SearchToggle
+        );
+    }
+
+    #[test]
+    fn narrow_window_compact_tabs_and_tight_grid() {
+        let tabs = vec!["Genel".to_string()];
+        let ordered = vec![TabSlot::User(0), TabSlot::Desktop];
+        let sys = vec![
+            SystemShortcutKind::ThisPc,
+            SystemShortcutKind::Documents,
+            SystemShortcutKind::Network,
+            SystemShortcutKind::RecycleBin,
+        ];
+        let indices: Vec<usize> = (0..6).collect();
+        let lay = compute_layout(&LayoutInput {
+            width: 210.0,
+            height: 200.0,
+            show_search_bar: true,
+            has_search_text: false,
+            tile_size: TileSize::Normal,
+            view_mode: ViewMode::Grid,
+            tab_labels: &tabs,
+            ordered_tabs: &ordered,
+            active_tab_slot: TabSlot::User(0),
+            desktop_tab_label: "Masaüstü",
+            start_menu_tab_label: "Başlat",
+            enabled_system_shortcuts: &sys,
+            flat_indices: &indices,
+            grouped_sections: None,
+            show_add_tile: true,
+            scroll_y: 0.0,
+        });
+
+        // 3 Normal tiles fit cleanly on row 0 with minimal side margin (< 8px each side)
+        assert_eq!(lay.tiles[2].rect.y, lay.tiles[0].rect.y);
+        assert!(lay.tiles[0].rect.x < 8.0);
+        assert!(210.0 - lay.tiles[2].rect.right() < 8.0);
+
+        // Both Genel and Masaüstü fit comfortably in Full mode at 210px without overlapping Pin button
+        let user_tabs: Vec<&TabRect> = lay
+            .tabs
+            .iter()
+            .filter(|t| t.target != TabSlot::NewTab)
+            .collect();
+        assert_eq!(user_tabs.len(), 2);
+        assert_eq!(user_tabs[1].target, TabSlot::Desktop);
+        assert_eq!(user_tabs[1].display_mode, TabDisplayMode::Full);
+        for t in &user_tabs {
+            assert!(t.rect.right() <= lay.pin_btn_rect.x + 0.01);
+        }
+
+        // Ultra-narrow (185px) with 2 user tabs + Desktop + StartMenu keeps all 4 in order & shrinks text tabs
+        let tabs2 = vec!["Genel".to_string(), "Oyunlar".to_string()];
+        let ordered2 = vec![
+            TabSlot::StartMenu,
+            TabSlot::User(0),
+            TabSlot::Desktop,
+            TabSlot::User(1),
+        ];
+        let ultra = compute_layout(&LayoutInput {
+            width: 185.0,
+            height: 200.0,
+            show_search_bar: true,
+            has_search_text: false,
+            tile_size: TileSize::Normal,
+            view_mode: ViewMode::Grid,
+            tab_labels: &tabs2,
+            ordered_tabs: &ordered2,
+            active_tab_slot: TabSlot::StartMenu,
+            desktop_tab_label: "Masaüstü",
+            start_menu_tab_label: "Başlat",
+            enabled_system_shortcuts: &sys,
+            flat_indices: &indices,
+            grouped_sections: None,
+            show_add_tile: true,
+            scroll_y: 0.0,
+        });
+        let ultra_tabs: Vec<&TabRect> = ultra
+            .tabs
+            .iter()
+            .filter(|t| t.target != TabSlot::NewTab)
+            .collect();
+        assert_eq!(ultra_tabs.len(), 4);
+        assert_eq!(ultra_tabs[0].target, TabSlot::StartMenu);
+        assert_eq!(ultra_tabs[0].display_mode, TabDisplayMode::IconOnly);
+        assert_eq!(ultra_tabs[2].target, TabSlot::Desktop);
+        assert_eq!(ultra_tabs[2].display_mode, TabDisplayMode::IconOnly);
+        assert!(ultra_tabs[1].rect.w < 36.0);
+        assert!(ultra_tabs[3].rect.w < 36.0);
+
+        // Row 2 search shrinks dynamically & Row 3 '+' stays separated from sort icons
+        assert!(lay.search_rect.w < 200.0);
+        assert!(lay.search_toggle_rect.x >= 6.0);
+        assert!(ultra.search_toggle_rect.x >= 6.0);
+        assert!(lay.search_toggle_rect.right() <= lay.add_btn_rect.x);
+        assert!(lay.add_btn_rect.right() <= lay.sort_btns[0].rect.x);
+        assert_eq!(lay.system_btns.len(), 4);
+    }
+}

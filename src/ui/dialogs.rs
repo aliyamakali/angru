@@ -1,0 +1,1336 @@
+use std::path::{Path, PathBuf};
+
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CreateFontW, DeleteObject, GetMonitorInfoW, MonitorFromWindow, COLOR_BTNFACE, HBRUSH, HFONT,
+    MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW,
+    IsWindow, LoadCursorW, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON,
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
+    CW_USEDEFAULT, ES_AUTOHSCROLL, GWLP_USERDATA, HMENU, HWND_TOPMOST, IDC_ARROW, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MSG,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+    WM_COMMAND, WM_CREATE, WM_DESTROY, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME,
+    WS_EX_TOPMOST, WS_GROUP, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+};
+
+use crate::i18n::{Strings, LANGUAGES};
+use crate::icons::composite::rebuild_group_ico;
+use crate::icons::IconCache;
+use crate::model::storage::normalize_for_search;
+use crate::model::{
+    AppConfig, DataPaths, IconSpec, ItemKind, ShortcutItem, SortMode, StorageIssue,
+    SystemShortcutKind, ThemeMode, TileSize,
+};
+use crate::platform::apps::{scan_installed_shortcuts, InstalledAppEntry};
+use crate::platform::shell::{
+    app_file_filter, create_group_taskbar_lnk, icon_file_filter, open_folder, pick_file_dialog,
+    pick_folder_dialog,
+};
+use crate::platform::to_wide_null;
+
+const QUICK_EMOJIS: &[&str] = &["🚀", "⚡", "📁", "🌐", "💻", "🎮", "🛠️", "📝", "🎵", "📌"];
+const WM_SETFONT: u32 = 0x0030;
+const BST_CHECKED: usize = 1;
+const BST_UNCHECKED: usize = 0;
+const EN_CHANGE: u16 = 0x0300;
+const LBN_DBLCLK: u16 = 2;
+const LB_ADDSTRING: u32 = 0x0180;
+const LB_RESETCONTENT: u32 = 0x0184;
+const LB_GETSELCOUNT: u32 = 0x0190;
+const LB_GETSELITEMS: u32 = 0x0191;
+const LB_GETCURSEL: u32 = 0x0188;
+const LBS_NOTIFY: u32 = 0x0001;
+const LBS_EXTENDEDSEL: u32 = 0x0800;
+const WS_BORDER_FLAG: u32 = 0x0080_0000;
+const CLEARTYPE_QUALITY: u32 = 5;
+
+#[inline]
+fn scale_px(dip: i32, scale: f32) -> i32 {
+    (dip as f32 * scale).round() as i32
+}
+
+unsafe fn dpi_for_owner(owner: HWND) -> (u32, f32) {
+    let raw = GetDpiForWindow(owner);
+    let dpi = if raw == 0 { 96 } else { raw };
+    (dpi, dpi as f32 / 96.0)
+}
+
+unsafe fn window_size_for_client(
+    client_w_dip: i32,
+    client_h_dip: i32,
+    style: WINDOW_STYLE,
+    ex_style: WINDOW_EX_STYLE,
+    dpi: u32,
+) -> (i32, i32) {
+    let scale = dpi as f32 / 96.0;
+    let mut rc = RECT {
+        left: 0,
+        top: 0,
+        right: scale_px(client_w_dip, scale),
+        bottom: scale_px(client_h_dip, scale),
+    };
+    let _ = AdjustWindowRectExForDpi(&mut rc, style, false, ex_style, dpi);
+    (rc.right - rc.left, rc.bottom - rc.top)
+}
+
+unsafe fn create_ui_font(scale: f32) -> HFONT {
+    let face = to_wide_null("Segoe UI");
+    let height = (-14.0 * scale).round() as i32;
+    CreateFontW(
+        height,
+        0,
+        0,
+        0,
+        400,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        CLEARTYPE_QUALITY,
+        0,
+        PCWSTR(face.as_ptr()),
+    )
+}
+
+unsafe fn set_font(hwnd: HWND, font: HFONT) {
+    SendMessageW(hwnd, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
+}
+
+unsafe fn get_text(hwnd: HWND) -> String {
+    let len = GetWindowTextLengthW(hwnd);
+    if len <= 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u16; (len + 1) as usize];
+    let copied = GetWindowTextW(hwnd, &mut buf);
+    String::from_utf16_lossy(&buf[..copied.max(0) as usize])
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn ctrl(
+    parent: HWND,
+    hinst: HINSTANCE,
+    class: &str,
+    text: &str,
+    style: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    id: usize,
+    font: HFONT,
+    scale: f32,
+) -> HWND {
+    let class_w = to_wide_null(class);
+    let text_w = to_wide_null(text);
+    let hwnd = CreateWindowExW(
+        Default::default(),
+        PCWSTR(class_w.as_ptr()),
+        PCWSTR(text_w.as_ptr()),
+        WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | style),
+        scale_px(x, scale),
+        scale_px(y, scale),
+        scale_px(w, scale),
+        scale_px(h, scale),
+        parent,
+        HMENU(id as *mut _),
+        hinst,
+        None,
+    )
+    .unwrap_or_default();
+    if !hwnd.is_invalid() {
+        set_font(hwnd, font);
+    }
+    hwnd
+}
+
+unsafe fn register_dialog_class(
+    hinst: HINSTANCE,
+    name: &str,
+    proc_fn: windows::Win32::UI::WindowsAndMessaging::WNDPROC,
+) -> Vec<u16> {
+    let class_w = to_wide_null(name);
+    let wc = WNDCLASSW {
+        lpfnWndProc: proc_fn,
+        hInstance: hinst,
+        hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+        // Match system dialog face so labels, checkboxes, and radio buttons blend cleanly.
+        hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as *mut _),
+        lpszClassName: PCWSTR(class_w.as_ptr()),
+        ..Default::default()
+    };
+    let _ = RegisterClassW(&wc);
+    class_w
+}
+
+/// Centers `dlg` over `owner` and clamps strictly inside monitor `rcWork` so the title bar is always draggable.
+unsafe fn center_on_owner(dlg: HWND, owner: HWND, w: i32, h: i32) {
+    let mut rc = RECT::default();
+    let ok = GetWindowRect(owner, &mut rc).is_ok();
+    let (mut x, mut y) = if ok {
+        (
+            rc.left + ((rc.right - rc.left) - w) / 2,
+            rc.top + ((rc.bottom - rc.top) - h) / 2,
+        )
+    } else {
+        (120, 120)
+    };
+
+    let hmon = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+        let work = mi.rcWork;
+        let pad = 8;
+        let max_x = (work.right - w - pad).max(work.left + pad);
+        let max_y = (work.bottom - h - pad).max(work.top + pad);
+        x = x.clamp(work.left + pad, max_x);
+        y = y.clamp(work.top + pad, max_y);
+    }
+    let _ = MoveWindow(dlg, x, y, w, h, true);
+}
+
+unsafe fn run_modal_loop(owner: HWND, dlg: HWND) {
+    let _ = EnableWindow(owner, false);
+    let _ = SetWindowPos(dlg, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    let _ = ShowWindow(dlg, SW_SHOW);
+    let _ = SetForegroundWindow(dlg);
+
+    pump_modal_messages(dlg);
+
+    let _ = EnableWindow(owner, true);
+    let _ = SetForegroundWindow(owner);
+}
+
+/// Runs messages until `dlg` is gone. On return `dlg` is always destroyed, because its
+/// `GWLP_USERDATA` points at state on the caller's stack. A `WM_QUIT` seen here is posted again
+/// so that every outer loop, and finally the main loop, ends too.
+unsafe fn pump_modal_messages(dlg: HWND) {
+    let mut msg = MSG::default();
+    while IsWindow(dlg).as_bool() {
+        let ret = GetMessageW(&mut msg, None, 0, 0).0;
+        if ret <= 0 {
+            SetWindowLongPtrW(dlg, GWLP_USERDATA, 0);
+            let _ = DestroyWindow(dlg);
+            if ret == 0 {
+                PostQuitMessage(msg.wParam.0 as i32);
+            }
+            break;
+        }
+        if !IsDialogMessageW(dlg, &msg).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+/// Tells the user about load/save problems that have not been shown yet.
+pub fn show_storage_issues(owner: HWND, paths: &DataPaths, strings: &Strings) {
+    for issue in paths.take_issues() {
+        let text = match issue {
+            StorageIssue::SaveFailed { path, error } => {
+                format!("{}\n{}\n\n{error}", strings.err_save_failed, path.display())
+            }
+            StorageIssue::LoadFailed { kept_at } => {
+                format!("{}\n{}", strings.err_load_failed, kept_at.display())
+            }
+        };
+        let text_w = to_wide_null(&text);
+        let title_w = to_wide_null("ANGRU");
+        unsafe {
+            MessageBoxW(
+                owner,
+                PCWSTR(text_w.as_ptr()),
+                PCWSTR(title_w.as_ptr()),
+                MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND,
+            );
+        }
+    }
+}
+
+// ============================================================
+// 1. Simple Name + Optional Emoji Dialog (Tabs / Groups / Emoji)
+// ============================================================
+
+struct InputDialogState {
+    name_edit: HWND,
+    emoji_edit: HWND,
+    accepted: bool,
+    result_name: String,
+    result_emoji: Option<String>,
+}
+
+pub fn show_input_dialog(
+    owner: HWND,
+    title: &str,
+    initial_name: &str,
+    initial_emoji: Option<&str>,
+    strings: &Strings,
+) -> Option<(String, Option<String>)> {
+    unsafe {
+        let (dpi, s) = dpi_for_owner(owner);
+        let hinst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
+        let class_name = register_dialog_class(hinst, "angru_input_dlg", Some(input_dlg_proc));
+
+        let ex_style = WS_EX_TOPMOST | WS_EX_DLGMODALFRAME;
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+        let (win_w, win_h) = window_size_for_client(324, 156, style, ex_style, dpi);
+
+        let title_w = to_wide_null(title);
+        let dlg = CreateWindowExW(
+            ex_style,
+            PCWSTR(class_name.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            style,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            win_w,
+            win_h,
+            None,
+            None,
+            hinst,
+            None,
+        )
+        .ok()?;
+
+        let font = create_ui_font(s);
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_name, 0, 16, 14, 160, 20, 0, font, s);
+        let name_edit = ctrl(
+            dlg,
+            hinst,
+            "EDIT",
+            initial_name,
+            WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG,
+            16,
+            34,
+            292,
+            24,
+            101,
+            font,
+            s,
+        );
+        let _ = ctrl(
+            dlg,
+            hinst,
+            "STATIC",
+            strings.lbl_emoji_optional,
+            0,
+            16,
+            66,
+            200,
+            20,
+            0,
+            font,
+            s,
+        );
+        let emoji_edit = ctrl(
+            dlg,
+            hinst,
+            "EDIT",
+            initial_emoji.unwrap_or(""),
+            WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG,
+            16,
+            86,
+            110,
+            24,
+            102,
+            font,
+            s,
+        );
+        let _ = ctrl(
+            dlg,
+            hinst,
+            "BUTTON",
+            strings.btn_save,
+            WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
+            142,
+            116,
+            80,
+            28,
+            1,
+            font,
+            s,
+        );
+        let _ = ctrl(
+            dlg,
+            hinst,
+            "BUTTON",
+            strings.btn_cancel,
+            WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+            228,
+            116,
+            80,
+            28,
+            2,
+            font,
+            s,
+        );
+
+        let mut state = InputDialogState {
+            name_edit,
+            emoji_edit,
+            accepted: false,
+            result_name: String::new(),
+            result_emoji: None,
+        };
+        SetWindowLongPtrW(dlg, GWLP_USERDATA, &mut state as *mut _ as isize);
+        center_on_owner(dlg, owner, win_w, win_h);
+        run_modal_loop(owner, dlg);
+        let _ = DeleteObject(font);
+
+        if state.accepted && !state.result_name.trim().is_empty() {
+            Some((state.result_name.trim().to_string(), state.result_emoji))
+        } else {
+            None
+        }
+    }
+}
+
+unsafe extern "system" fn input_dlg_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut InputDialogState;
+    match msg {
+        WM_COMMAND => {
+            let id = (wparam.0 & 0xFFFF) as u16;
+            if id == 1 && !state_ptr.is_null() {
+                let st = &mut *state_ptr;
+                st.result_name = get_text(st.name_edit);
+                let em = get_text(st.emoji_edit).trim().to_string();
+                st.result_emoji = if em.is_empty() { None } else { Some(em) };
+                st.accepted = true;
+                let _ = DestroyWindow(hwnd);
+                return LRESULT(0);
+            } else if id == 2 {
+                let _ = DestroyWindow(hwnd);
+                return LRESULT(0);
+            }
+        }
+        WM_CLOSE => {
+            let _ = DestroyWindow(hwnd);
+            return LRESULT(0);
+        }
+        WM_CREATE | WM_DESTROY => {}
+        _ => {}
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+// ============================================================
+// 2. Installed Apps / Start Menu Shortcut Picker (Multi-Select)
+// ============================================================
+
+struct AppsDlgState {
+    search_edit: HWND,
+    list_box: HWND,
+    all_apps: Vec<InstalledAppEntry>,
+    filtered_indices: Vec<usize>,
+    selected_paths: Vec<PathBuf>,
+}
+
+pub fn show_installed_apps_dialog(owner: HWND, strings: &Strings) -> Vec<PathBuf> {
+    let all_apps = scan_installed_shortcuts();
+    unsafe {
+        let (dpi, s) = dpi_for_owner(owner);
+        let Some(hinst) = GetModuleHandleW(None).ok().map(HINSTANCE::from) else {
+            return Vec::new();
+        };
+        let class_name = register_dialog_class(hinst, "angru_apps_dlg", Some(apps_dlg_proc));
+
+        let ex_style = WS_EX_TOPMOST | WS_EX_DLGMODALFRAME;
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+        let (win_w, win_h) = window_size_for_client(444, 450, style, ex_style, dpi);
+
+        let title_w = to_wide_null(strings.installed_apps_title);
+        let Ok(dlg) = CreateWindowExW(
+            ex_style,
+            PCWSTR(class_name.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            style,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            win_w,
+            win_h,
+            None,
+            None,
+            hinst,
+            None,
+        ) else {
+            return Vec::new();
+        };
+
+        let font = create_ui_font(s);
+        let search_edit = ctrl(
+            dlg,
+            hinst,
+            "EDIT",
+            "",
+            WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG,
+            16,
+            14,
+            412,
+            26,
+            501,
+            font,
+            s,
+        );
+        let list_box = ctrl(
+            dlg,
+            hinst,
+            "LISTBOX",
+            "",
+            WS_TABSTOP.0 | WS_VSCROLL.0 | WS_BORDER_FLAG | LBS_NOTIFY | LBS_EXTENDEDSEL,
+            16,
+            48,
+            412,
+            346,
+            502,
+            font,
+            s,
+        );
+        let _ = ctrl(
+            dlg,
+            hinst,
+            "BUTTON",
+            strings.btn_add,
+            WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
+            256,
+            406,
+            82,
+            28,
+            1,
+            font,
+            s,
+        );
+        let _ = ctrl(
+            dlg,
+            hinst,
+            "BUTTON",
+            strings.btn_cancel,
+            WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+            346,
+            406,
+            82,
+            28,
+            2,
+            font,
+            s,
+        );
+
+        let filtered_indices: Vec<usize> = (0..all_apps.len()).collect();
+        let mut state = AppsDlgState {
+            search_edit,
+            list_box,
+            all_apps,
+            filtered_indices,
+            selected_paths: Vec::new(),
+        };
+        populate_apps_listbox(&mut state, "");
+        SetWindowLongPtrW(dlg, GWLP_USERDATA, &mut state as *mut _ as isize);
+        center_on_owner(dlg, owner, win_w, win_h);
+        run_modal_loop(owner, dlg);
+        let _ = DeleteObject(font);
+
+        state.selected_paths
+    }
+}
+
+unsafe fn populate_apps_listbox(st: &mut AppsDlgState, query: &str) {
+    let norm_q = normalize_for_search(query.trim());
+    st.filtered_indices.clear();
+    SendMessageW(st.list_box, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
+    for (idx, entry) in st.all_apps.iter().enumerate() {
+        if norm_q.is_empty() || normalize_for_search(&entry.name).contains(&norm_q) {
+            st.filtered_indices.push(idx);
+            let w = to_wide_null(&entry.name);
+            SendMessageW(st.list_box, LB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
+        }
+    }
+}
+
+unsafe fn collect_selected_app_paths(st: &AppsDlgState) -> Vec<PathBuf> {
+    let count = SendMessageW(st.list_box, LB_GETSELCOUNT, WPARAM(0), LPARAM(0)).0;
+    if count > 0 {
+        let mut sel = vec![0i32; count as usize];
+        let got = SendMessageW(
+            st.list_box,
+            LB_GETSELITEMS,
+            WPARAM(count as usize),
+            LPARAM(sel.as_mut_ptr() as isize),
+        )
+        .0;
+        let mut out = Vec::new();
+        for i in 0..got.max(0) as usize {
+            if let Some(&app_idx) = st.filtered_indices.get(sel[i] as usize) {
+                if let Some(entry) = st.all_apps.get(app_idx) {
+                    out.push(entry.path.clone());
+                }
+            }
+        }
+        return out;
+    }
+    let cur = SendMessageW(st.list_box, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
+    if cur >= 0 {
+        if let Some(&app_idx) = st.filtered_indices.get(cur as usize) {
+            if let Some(entry) = st.all_apps.get(app_idx) {
+                return vec![entry.path.clone()];
+            }
+        }
+    }
+    Vec::new()
+}
+
+unsafe extern "system" fn apps_dlg_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppsDlgState;
+    match msg {
+        WM_COMMAND => {
+            let id = (wparam.0 & 0xFFFF) as usize;
+            let code = ((wparam.0 >> 16) & 0xFFFF) as u16;
+            if !ptr.is_null() {
+                let st = &mut *ptr;
+                if id == 501 && code == EN_CHANGE {
+                    let q = get_text(st.search_edit);
+                    populate_apps_listbox(st, &q);
+                    return LRESULT(0);
+                } else if id == 502 && code == LBN_DBLCLK {
+                    let picked = collect_selected_app_paths(st);
+                    if !picked.is_empty() {
+                        st.selected_paths = picked;
+                        let _ = DestroyWindow(hwnd);
+                    }
+                    return LRESULT(0);
+                } else if id == 1 {
+                    st.selected_paths = collect_selected_app_paths(st);
+                    let _ = DestroyWindow(hwnd);
+                    return LRESULT(0);
+                } else if id == 2 {
+                    let _ = DestroyWindow(hwnd);
+                    return LRESULT(0);
+                }
+            }
+        }
+        WM_CLOSE => {
+            let _ = DestroyWindow(hwnd);
+            return LRESULT(0);
+        }
+        _ => {}
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+// ============================================================
+// 3. Create / Edit Shortcut Item Dialog
+// ============================================================
+
+struct EditDlgState {
+    name_edit: HWND,
+    target_edit: HWND,
+    args_edit: HWND,
+    subgroup_edit: HWND,
+    radio_auto: HWND,
+    radio_custom: HWND,
+    radio_emoji: HWND,
+    custom_path_edit: HWND,
+    emoji_edit: HWND,
+    accepted: bool,
+    updated: ShortcutItem,
+}
+
+pub fn show_edit_item_dialog(
+    owner: HWND,
+    item: &ShortcutItem,
+    is_new: bool,
+    strings: &Strings,
+) -> Option<ShortcutItem> {
+    unsafe {
+        let (dpi, s) = dpi_for_owner(owner);
+        let hinst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
+        let class_name = register_dialog_class(hinst, "angru_edit_dlg", Some(edit_dlg_proc));
+
+        let ex_style = WS_EX_TOPMOST | WS_EX_DLGMODALFRAME;
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+        let (win_w, win_h) = window_size_for_client(444, 416, style, ex_style, dpi);
+
+        let title_str = if is_new {
+            strings.create_title
+        } else {
+            strings.edit_title
+        };
+        let title_w = to_wide_null(title_str);
+        let dlg = CreateWindowExW(
+            ex_style,
+            PCWSTR(class_name.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            style,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            win_w,
+            win_h,
+            None,
+            None,
+            hinst,
+            None,
+        )
+        .ok()?;
+
+        let font = create_ui_font(s);
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_name, 0, 16, 12, 160, 20, 0, font, s);
+        let name_edit = ctrl(dlg, hinst, "EDIT", &item.name, WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG, 16, 32, 412, 24, 201, font, s);
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_target, 0, 16, 62, 160, 20, 0, font, s);
+        let target_edit = ctrl(dlg, hinst, "EDIT", &item.target, WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG, 16, 82, 232, 24, 202, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_browse, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 254, 81, 84, 26, 210, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_browse_folder, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 344, 81, 84, 26, 211, font, s);
+        let _ = ctrl(dlg, hinst, "STATIC", strings.target_hint, 0, 16, 110, 412, 20, 0, font, s);
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_arguments, 0, 16, 136, 200, 20, 0, font, s);
+        let args_edit = ctrl(dlg, hinst, "EDIT", &item.arguments, WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG, 16, 156, 412, 24, 203, font, s);
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_subgroup, 0, 16, 186, 200, 20, 0, font, s);
+        let subgroup_edit = ctrl(dlg, hinst, "EDIT", &item.subgroup, WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG, 16, 206, 412, 24, 204, font, s);
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_icon_mode, 0, 16, 238, 220, 20, 0, font, s);
+        let radio_auto = ctrl(dlg, hinst, "BUTTON", strings.icon_auto, WS_GROUP.0 | WS_TABSTOP.0 | BS_AUTORADIOBUTTON as u32, 16, 260, 240, 20, 220, font, s);
+        let radio_custom = ctrl(dlg, hinst, "BUTTON", strings.icon_custom, WS_TABSTOP.0 | BS_AUTORADIOBUTTON as u32, 16, 284, 166, 20, 221, font, s);
+        let custom_initial = match &item.icon {
+            IconSpec::CustomFile(p) => p.as_str(),
+            _ => "",
+        };
+        let custom_path_edit = ctrl(dlg, hinst, "EDIT", custom_initial, WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG, 186, 282, 174, 24, 205, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", "...", WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 366, 281, 62, 26, 212, font, s);
+
+        let radio_emoji = ctrl(dlg, hinst, "BUTTON", strings.icon_emoji, WS_TABSTOP.0 | BS_AUTORADIOBUTTON as u32, 16, 312, 166, 20, 222, font, s);
+        let emoji_initial = match &item.icon {
+            IconSpec::Emoji(e) => e.as_str(),
+            _ => "",
+        };
+        let emoji_edit = ctrl(dlg, hinst, "EDIT", emoji_initial, WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG, 186, 310, 96, 24, 206, font, s);
+
+        // Quick emoji preset buttons
+        for (i, em) in QUICK_EMOJIS.iter().enumerate() {
+            let bx = 16 + (i as i32) * 41;
+            let _ = ctrl(dlg, hinst, "BUTTON", em, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, bx, 340, 38, 28, 300 + i, font, s);
+        }
+
+        match &item.icon {
+            IconSpec::Auto => {
+                SendMessageW(radio_auto, BM_SETCHECK, WPARAM(BST_CHECKED), LPARAM(0));
+            }
+            IconSpec::CustomFile(_) => {
+                SendMessageW(radio_custom, BM_SETCHECK, WPARAM(BST_CHECKED), LPARAM(0));
+            }
+            IconSpec::Emoji(_) => {
+                SendMessageW(radio_emoji, BM_SETCHECK, WPARAM(BST_CHECKED), LPARAM(0));
+            }
+        }
+
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_save, WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 256, 376, 82, 28, 1, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_cancel, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 346, 376, 82, 28, 2, font, s);
+
+        let mut state = EditDlgState {
+            name_edit,
+            target_edit,
+            args_edit,
+            subgroup_edit,
+            radio_auto,
+            radio_custom,
+            radio_emoji,
+            custom_path_edit,
+            emoji_edit,
+            accepted: false,
+            updated: item.clone(),
+        };
+        SetWindowLongPtrW(dlg, GWLP_USERDATA, &mut state as *mut _ as isize);
+        center_on_owner(dlg, owner, win_w, win_h);
+        run_modal_loop(owner, dlg);
+        let _ = DeleteObject(font);
+
+        if state.accepted {
+            Some(state.updated)
+        } else {
+            None
+        }
+    }
+}
+
+unsafe fn autofill_name_if_empty(name_edit: HWND, chosen: &Path) {
+    if get_text(name_edit).trim().is_empty() {
+        if let Some(stem) = chosen
+            .file_stem()
+            .or_else(|| chosen.file_name())
+            .and_then(|s| s.to_str())
+        {
+            let w = to_wide_null(stem);
+            let _ = SetWindowTextW(name_edit, PCWSTR(w.as_ptr()));
+        }
+    }
+}
+
+unsafe extern "system" fn edit_dlg_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut EditDlgState;
+    match msg {
+        WM_COMMAND => {
+            let id = (wparam.0 & 0xFFFF) as usize;
+            if !ptr.is_null() {
+                let st = &mut *ptr;
+                if id == 210 {
+                    if let Some(p) = pick_file_dialog(hwnd, &app_file_filter()) {
+                        let w = to_wide_null(&p.to_string_lossy());
+                        let _ = SetWindowTextW(st.target_edit, PCWSTR(w.as_ptr()));
+                        autofill_name_if_empty(st.name_edit, &p);
+                    }
+                    return LRESULT(0);
+                } else if id == 211 {
+                    if let Some(p) = pick_folder_dialog(hwnd) {
+                        let w = to_wide_null(&p.to_string_lossy());
+                        let _ = SetWindowTextW(st.target_edit, PCWSTR(w.as_ptr()));
+                        autofill_name_if_empty(st.name_edit, &p);
+                    }
+                    return LRESULT(0);
+                } else if id == 212 {
+                    if let Some(p) = pick_file_dialog(hwnd, &icon_file_filter()) {
+                        let w = to_wide_null(&p.to_string_lossy());
+                        let _ = SetWindowTextW(st.custom_path_edit, PCWSTR(w.as_ptr()));
+                        SendMessageW(st.radio_auto, BM_SETCHECK, WPARAM(BST_UNCHECKED), LPARAM(0));
+                        SendMessageW(st.radio_custom, BM_SETCHECK, WPARAM(BST_CHECKED), LPARAM(0));
+                        SendMessageW(st.radio_emoji, BM_SETCHECK, WPARAM(BST_UNCHECKED), LPARAM(0));
+                    }
+                    return LRESULT(0);
+                } else if (300..300 + QUICK_EMOJIS.len()).contains(&id) {
+                    let em = QUICK_EMOJIS[id - 300];
+                    let w = to_wide_null(em);
+                    let _ = SetWindowTextW(st.emoji_edit, PCWSTR(w.as_ptr()));
+                    SendMessageW(st.radio_auto, BM_SETCHECK, WPARAM(BST_UNCHECKED), LPARAM(0));
+                    SendMessageW(st.radio_custom, BM_SETCHECK, WPARAM(BST_UNCHECKED), LPARAM(0));
+                    SendMessageW(st.radio_emoji, BM_SETCHECK, WPARAM(BST_CHECKED), LPARAM(0));
+                    return LRESULT(0);
+                } else if id == 1 {
+                    st.updated.name = get_text(st.name_edit).trim().to_string();
+                    st.updated.target = get_text(st.target_edit).trim().to_string();
+                    st.updated.arguments = get_text(st.args_edit).trim().to_string();
+                    st.updated.subgroup = get_text(st.subgroup_edit).trim().to_string();
+                    let lower_t = st.updated.target.to_lowercase();
+                    st.updated.kind = if Path::new(&st.updated.target).is_dir() {
+                        ItemKind::Folder
+                    } else if lower_t.ends_with(".url")
+                        || lower_t.starts_with("http://")
+                        || lower_t.starts_with("https://")
+                        || lower_t.starts_with("www.")
+                    {
+                        ItemKind::Url
+                    } else {
+                        ItemKind::App
+                    };
+                    let custom_checked =
+                        SendMessageW(st.radio_custom, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize
+                            == BST_CHECKED;
+                    let emoji_checked =
+                        SendMessageW(st.radio_emoji, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize
+                            == BST_CHECKED;
+                    st.updated.icon = if custom_checked {
+                        let cp = get_text(st.custom_path_edit).trim().to_string();
+                        if cp.is_empty() {
+                            IconSpec::Auto
+                        } else {
+                            IconSpec::CustomFile(cp)
+                        }
+                    } else if emoji_checked {
+                        let em = get_text(st.emoji_edit).trim().to_string();
+                        if em.is_empty() {
+                            IconSpec::Auto
+                        } else {
+                            IconSpec::Emoji(em)
+                        }
+                    } else {
+                        IconSpec::Auto
+                    };
+                    st.accepted = true;
+                    let _ = DestroyWindow(hwnd);
+                    return LRESULT(0);
+                } else if id == 2 {
+                    let _ = DestroyWindow(hwnd);
+                    return LRESULT(0);
+                }
+            }
+        }
+        WM_CLOSE => {
+            let _ = DestroyWindow(hwnd);
+            return LRESULT(0);
+        }
+        _ => {}
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+// ============================================================
+// 4. Settings & Taskbar Group Manager Dialog
+// ============================================================
+
+pub struct SettingsResult {
+    pub config: AppConfig,
+    pub switch_to_group: Option<String>,
+}
+
+struct SettingsDlgState {
+    lang_combo: HWND,
+    theme_combo: HWND,
+    sort_combo: HWND,
+    tile_combo: HWND,
+    chk_close: HWND,
+    chk_desktop: HWND,
+    chk_desktop_all: HWND,
+    chk_start_menu: HWND,
+    chk_dynamic_icon: HWND,
+    chk_sys: [HWND; 6],
+    groups_combo: HWND,
+    groups: Vec<(String, String)>,
+    active_group_id: String,
+    paths: DataPaths,
+    strings: &'static Strings,
+    config: AppConfig,
+    accepted: bool,
+    switch_to_group: Option<String>,
+}
+
+pub fn show_settings_dialog(
+    owner: HWND,
+    config: &AppConfig,
+    paths: &DataPaths,
+    active_group_id: &str,
+    strings: &'static Strings,
+) -> Option<SettingsResult> {
+    unsafe {
+        let (dpi, s) = dpi_for_owner(owner);
+        let hinst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
+        let class_name =
+            register_dialog_class(hinst, "angru_settings_dlg", Some(settings_dlg_proc));
+
+        let ex_style = WS_EX_TOPMOST | WS_EX_DLGMODALFRAME;
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+        let (win_w, win_h) = window_size_for_client(436, 532, style, ex_style, dpi);
+
+        let title_w = to_wide_null(strings.settings_title);
+        let dlg = CreateWindowExW(
+            ex_style,
+            PCWSTR(class_name.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            style,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            win_w,
+            win_h,
+            None,
+            None,
+            hinst,
+            None,
+        )
+        .ok()?;
+
+        let font = create_ui_font(s);
+        let cb_style = WS_TABSTOP.0 | CBS_DROPDOWNLIST as u32 | WS_VSCROLL.0;
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_language, 0, 16, 18, 152, 20, 0, font, s);
+        let lang_combo = ctrl(dlg, hinst, "COMBOBOX", "", cb_style, 175, 14, 245, 220, 401, font, s);
+        add_combo_item(lang_combo, strings.lbl_lang_auto);
+        let mut lang_sel = 0usize;
+        for (i, lang) in LANGUAGES.iter().enumerate() {
+            add_combo_item(lang_combo, &format!("{} ({})", lang.native_name, lang.code));
+            if config.language.eq_ignore_ascii_case(lang.code) {
+                lang_sel = i + 1;
+            }
+        }
+        SendMessageW(lang_combo, CB_SETCURSEL, WPARAM(lang_sel), LPARAM(0));
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_theme, 0, 16, 50, 152, 20, 0, font, s);
+        let theme_combo = ctrl(dlg, hinst, "COMBOBOX", "", cb_style, 175, 46, 245, 120, 402, font, s);
+        add_combo_item(theme_combo, strings.theme_auto);
+        add_combo_item(theme_combo, strings.theme_dark);
+        add_combo_item(theme_combo, strings.theme_light);
+        let theme_sel = match config.theme {
+            ThemeMode::Auto => 0,
+            ThemeMode::Dark => 1,
+            ThemeMode::Light => 2,
+        };
+        SendMessageW(theme_combo, CB_SETCURSEL, WPARAM(theme_sel), LPARAM(0));
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_default_sort, 0, 16, 82, 152, 20, 0, font, s);
+        let sort_combo = ctrl(dlg, hinst, "COMBOBOX", "", cb_style, 175, 78, 245, 140, 403, font, s);
+        add_combo_item(sort_combo, strings.sort_manual);
+        add_combo_item(sort_combo, strings.sort_mru);
+        add_combo_item(sort_combo, strings.sort_grouped);
+        add_combo_item(sort_combo, strings.sort_alpha);
+        let sort_sel = match config.default_sort {
+            SortMode::Manual => 0,
+            SortMode::MostRecent => 1,
+            SortMode::Grouped => 2,
+            SortMode::Alphabetical => 3,
+        };
+        SendMessageW(sort_combo, CB_SETCURSEL, WPARAM(sort_sel), LPARAM(0));
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_tile_size, 0, 16, 114, 152, 20, 0, font, s);
+        let tile_combo = ctrl(dlg, hinst, "COMBOBOX", "", cb_style, 175, 110, 245, 120, 404, font, s);
+        add_combo_item(tile_combo, strings.tile_compact);
+        add_combo_item(tile_combo, strings.tile_normal);
+        add_combo_item(tile_combo, strings.tile_large);
+        let tile_sel = match config.tile_size {
+            TileSize::Compact => 0,
+            TileSize::Normal => 1,
+            TileSize::Large => 2,
+        };
+        SendMessageW(tile_combo, CB_SETCURSEL, WPARAM(tile_sel), LPARAM(0));
+
+        let chk_close = ctrl(dlg, hinst, "BUTTON", strings.chk_close_on_launch, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 146, 404, 22, 410, font, s);
+        SendMessageW(chk_close, BM_SETCHECK, WPARAM(if config.close_on_launch { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
+
+        let chk_desktop = ctrl(dlg, hinst, "BUTTON", strings.chk_show_desktop_tab, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 172, 404, 22, 411, font, s);
+        SendMessageW(chk_desktop, BM_SETCHECK, WPARAM(if config.show_desktop_tab { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
+
+        let chk_desktop_all = ctrl(dlg, hinst, "BUTTON", strings.chk_desktop_show_all, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 32, 198, 388, 22, 413, font, s);
+        SendMessageW(chk_desktop_all, BM_SETCHECK, WPARAM(if config.desktop_show_all_files { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
+
+        let chk_start_menu = ctrl(dlg, hinst, "BUTTON", strings.chk_show_start_menu_tab, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 224, 404, 22, 412, font, s);
+        SendMessageW(chk_start_menu, BM_SETCHECK, WPARAM(if config.show_start_menu_tab { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
+
+        let chk_dynamic_icon = ctrl(dlg, hinst, "BUTTON", strings.chk_dynamic_group_icon, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 250, 404, 22, 414, font, s);
+        SendMessageW(chk_dynamic_icon, BM_SETCHECK, WPARAM(if config.dynamic_group_icon { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_system_shortcuts, 0, 16, 282, 340, 20, 0, font, s);
+        let mut chk_sys = [HWND::default(); 6];
+        for (i, kind) in SystemShortcutKind::ALL.iter().enumerate() {
+            let col = (i % 2) as i32;
+            let row = (i / 2) as i32;
+            let lbl = format!("{} {}", kind.emoji(), strings.system_shortcut_label(*kind));
+            let h = ctrl(
+                dlg,
+                hinst,
+                "BUTTON",
+                &lbl,
+                WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
+                22 + col * 200,
+                304 + row * 24,
+                195,
+                22,
+                420 + i,
+                font,
+                s,
+            );
+            SendMessageW(
+                h,
+                BM_SETCHECK,
+                WPARAM(if config.system_shortcuts.is_enabled(*kind) {
+                    BST_CHECKED
+                } else {
+                    BST_UNCHECKED
+                }),
+                LPARAM(0),
+            );
+            chk_sys[i] = h;
+        }
+
+        // Taskbar Groups section
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_groups, 0, 16, 388, 340, 20, 0, font, s);
+        let groups_combo = ctrl(dlg, hinst, "COMBOBOX", "", cb_style, 16, 410, 404, 150, 430, font, s);
+        let groups = paths.list_groups();
+        let mut grp_sel = 0usize;
+        for (i, (gid, gname)) in groups.iter().enumerate() {
+            add_combo_item(groups_combo, &format!("{gname} ({gid})"));
+            if gid == active_group_id {
+                grp_sel = i;
+            }
+        }
+        SendMessageW(groups_combo, CB_SETCURSEL, WPARAM(grp_sel), LPARAM(0));
+
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_new_group, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 16, 444, 128, 28, 440, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_create_shortcut, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 150, 444, 134, 28, 441, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_open_shortcuts, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 290, 444, 130, 28, 442, font, s);
+
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_save, WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 248, 490, 82, 28, 1, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_cancel, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 338, 490, 82, 28, 2, font, s);
+
+        let mut state = SettingsDlgState {
+            lang_combo,
+            theme_combo,
+            sort_combo,
+            tile_combo,
+            chk_close,
+            chk_desktop,
+            chk_desktop_all,
+            chk_start_menu,
+            chk_dynamic_icon,
+            chk_sys,
+            groups_combo,
+            groups,
+            active_group_id: active_group_id.to_string(),
+            paths: paths.clone(),
+            strings,
+            config: config.clone(),
+            accepted: false,
+            switch_to_group: None,
+        };
+        SetWindowLongPtrW(dlg, GWLP_USERDATA, &mut state as *mut _ as isize);
+        center_on_owner(dlg, owner, win_w, win_h);
+        run_modal_loop(owner, dlg);
+        let _ = DeleteObject(font);
+
+        if state.accepted || state.switch_to_group.is_some() {
+            Some(SettingsResult {
+                config: state.config,
+                switch_to_group: state.switch_to_group,
+            })
+        } else {
+            None
+        }
+    }
+}
+
+unsafe fn add_combo_item(combo: HWND, text: &str) {
+    let w = to_wide_null(text);
+    SendMessageW(combo, CB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
+}
+
+unsafe extern "system" fn settings_dlg_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut SettingsDlgState;
+    match msg {
+        WM_COMMAND => {
+            let id = (wparam.0 & 0xFFFF) as usize;
+            if !ptr.is_null() {
+                let st = &mut *ptr;
+                if id == 440 {
+                    // Create new group
+                    if let Some((name, emoji)) =
+                        show_input_dialog(hwnd, st.strings.btn_new_group, "", None, st.strings)
+                    {
+                        let slug = st.paths.unique_group_id(&name, &st.active_group_id);
+                        let mut grp = crate::model::GroupData::new_with_default_tab(
+                            slug.clone(),
+                            name.clone(),
+                            st.strings.tab_general.to_string(),
+                        );
+                        grp.icon_emoji = emoji;
+                        if st.paths.save_group(&grp).is_err() {
+                            show_storage_issues(hwnd, &st.paths, st.strings);
+                            return LRESULT(0);
+                        }
+                        st.groups = st.paths.list_groups();
+                        SendMessageW(st.groups_combo, 0x014B /* CB_RESETCONTENT */, WPARAM(0), LPARAM(0));
+                        let mut sel = 0usize;
+                        for (i, (gid, gname)) in st.groups.iter().enumerate() {
+                            add_combo_item(st.groups_combo, &format!("{gname} ({gid})"));
+                            if gid == &slug {
+                                sel = i;
+                            }
+                        }
+                        SendMessageW(st.groups_combo, CB_SETCURSEL, WPARAM(sel), LPARAM(0));
+                        st.switch_to_group = Some(slug);
+                    }
+                    return LRESULT(0);
+                } else if id == 441 {
+                    // Create .lnk taskbar shortcut for selected group
+                    let idx = SendMessageW(st.groups_combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
+                    if idx >= 0 {
+                        if let Some((gid, gname)) = st.groups.get(idx as usize) {
+                            if let Ok(exe_path) = std::env::current_exe() {
+                                let grp = st.paths.load_group(gid, st.strings.tab_general);
+                                let mut local_cache = IconCache::new(st.paths.icons_cache_dir.clone());
+                                let ico_path = rebuild_group_ico(
+                                    &st.paths,
+                                    &grp,
+                                    st.config.default_sort,
+                                    st.config.dynamic_group_icon,
+                                    &mut local_cache,
+                                    false,
+                                    false,
+                                )
+                                .map(|(p, _)| p);
+                                let lnk_path = st.paths.shortcuts_dir.join(format!("{gname}.lnk"));
+                                if create_group_taskbar_lnk(
+                                    &exe_path,
+                                    gid,
+                                    gname,
+                                    &lnk_path,
+                                    ico_path.as_deref(),
+                                )
+                                .is_ok()
+                                {
+                                    let _ = open_folder(&st.paths.shortcuts_dir);
+                                    let msg_w = to_wide_null(st.strings.shortcut_created_msg);
+                                    let title_w = to_wide_null("ANGRU");
+                                    let _ = MessageBoxW(
+                                        hwnd,
+                                        PCWSTR(msg_w.as_ptr()),
+                                        PCWSTR(title_w.as_ptr()),
+                                        MB_OK,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    return LRESULT(0);
+                } else if id == 442 {
+                    let _ = std::fs::create_dir_all(&st.paths.shortcuts_dir);
+                    open_folder(&st.paths.shortcuts_dir);
+                    return LRESULT(0);
+                } else if id == 1 {
+                    let lidx = SendMessageW(st.lang_combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
+                    st.config.language = if lidx <= 0 {
+                        "auto".to_string()
+                    } else {
+                        LANGUAGES
+                            .get((lidx - 1) as usize)
+                            .map(|l| l.code.to_string())
+                            .unwrap_or_else(|| "auto".to_string())
+                    };
+
+                    st.config.theme = match SendMessageW(st.theme_combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 {
+                        1 => ThemeMode::Dark,
+                        2 => ThemeMode::Light,
+                        _ => ThemeMode::Auto,
+                    };
+                    st.config.default_sort = match SendMessageW(st.sort_combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 {
+                        0 => SortMode::Manual,
+                        2 => SortMode::Grouped,
+                        3 => SortMode::Alphabetical,
+                        _ => SortMode::MostRecent,
+                    };
+                    st.config.tile_size = match SendMessageW(st.tile_combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 {
+                        0 => TileSize::Compact,
+                        2 => TileSize::Large,
+                        _ => TileSize::Normal,
+                    };
+                    st.config.close_on_launch =
+                        SendMessageW(st.chk_close, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
+                    st.config.show_desktop_tab =
+                        SendMessageW(st.chk_desktop, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
+                    st.config.desktop_show_all_files =
+                        SendMessageW(st.chk_desktop_all, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
+                    st.config.show_start_menu_tab =
+                        SendMessageW(st.chk_start_menu, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
+                    st.config.dynamic_group_icon =
+                        SendMessageW(st.chk_dynamic_icon, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
+
+                    for (i, kind) in SystemShortcutKind::ALL.iter().enumerate() {
+                        let checked = SendMessageW(st.chk_sys[i], BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize
+                            == BST_CHECKED;
+                        st.config.system_shortcuts.set_enabled(*kind, checked);
+                    }
+
+                    if st.switch_to_group.is_none() {
+                        let gidx = SendMessageW(st.groups_combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
+                        if gidx >= 0 {
+                            if let Some((gid, _)) = st.groups.get(gidx as usize) {
+                                if gid != &st.active_group_id {
+                                    st.switch_to_group = Some(gid.clone());
+                                }
+                            }
+                        }
+                    }
+
+                    st.accepted = true;
+                    let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+                    return LRESULT(0);
+                } else if id == 2 {
+                    let _ = DestroyWindow(hwnd);
+                    return LRESULT(0);
+                }
+            }
+        }
+        WM_CLOSE => {
+            let _ = DestroyWindow(hwnd);
+            return LRESULT(0);
+        }
+        _ => {}
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[allow(dead_code)]
+fn _unused_colorref(_: COLORREF) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        PeekMessageW, HWND_MESSAGE, PM_REMOVE, WM_NULL, WM_QUIT,
+    };
+
+    #[test]
+    fn quit_during_nested_dialogs_closes_them_and_reaches_the_main_loop() {
+        unsafe {
+            // Message-only windows: nothing is shown on screen.
+            let make = || {
+                let class_w = to_wide_null("STATIC");
+                CreateWindowExW(
+                    Default::default(),
+                    PCWSTR(class_w.as_ptr()),
+                    PCWSTR::null(),
+                    WINDOW_STYLE(0),
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    None,
+                    None,
+                    None,
+                )
+                .expect("message-only window")
+            };
+            let (outer, inner) = (make(), make());
+            PostMessageW(inner, WM_NULL, WPARAM(0), LPARAM(0)).expect("post");
+            PostQuitMessage(7);
+
+            pump_modal_messages(inner);
+            assert!(!IsWindow(inner).as_bool());
+            pump_modal_messages(outer);
+            assert!(!IsWindow(outer).as_bool());
+
+            let mut msg = MSG::default();
+            assert!(PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool());
+            assert_eq!((msg.message, msg.wParam.0), (WM_QUIT, 7));
+        }
+    }
+
+    #[test]
+    fn dpi_scaling_and_client_rect_adjust() {
+        assert_eq!(scale_px(100, 1.0), 100);
+        assert_eq!(scale_px(100, 1.5), 150);
+        assert_eq!(scale_px(100, 2.0), 200);
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+        let ex_style = WS_EX_TOPMOST | WS_EX_DLGMODALFRAME;
+        let (w, h) = unsafe { window_size_for_client(436, 454, style, ex_style, 192) };
+        assert!(w > 872, "expected outer width > 872 at 200% DPI, got {w}");
+        assert!(h > 908, "expected outer height > 908 at 200% DPI, got {h}");
+    }
+}
