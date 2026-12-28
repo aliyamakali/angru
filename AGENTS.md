@@ -77,6 +77,7 @@ cargo build --release           # Build stripped LTO release binary
 - **Emoji:** An emoji may have several code points: never cut the text. The emoji window (`src/ui/emoji.rs`) is created only when opened.
 - **Search:** Match names with `fold_for_search`; `normalize_for_search` is for sorting and duplicate checks.
 - **Release:** Raise the version in `Cargo.toml`, push a tag such as `v0.2.0`, check the draft release, then publish it. Keep the names `angru.exe` and `angru-setup.exe`: the updater looks for `angru.exe`.
+- **Windows 10:** Supported as a trial. `apply_window_style` returns whether there is a backdrop; without one the window is drawn opaque. A push to the `windows-10` branch, or starting the workflow by hand, tests this on Windows Server 2022: look at `windows-10-pictures`.
 - **Installer's last page:** It shows how to pin angru, with `installer/pin-<language>-<100|200>.png`. The release workflow saves a picture of the page as `installer-pictures`: look at it before publishing.
 - **Adding a language:** Add a `pub const XX: Strings = Strings { ... };` in `src/i18n/`, register it in `LANGUAGES`, and map its Win32 `LANG_*` constant in `detect_system_lang()`. The compiler enforces 100% key coverage.
 - **Adding a UI element:** Put all rectangle math and hit-testing inside `src/ui/layout.rs` so it remains unit-testable without creating a window.

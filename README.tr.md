@@ -8,7 +8,7 @@ Yalnızca ihtiyaç duyduğunuzda, görev çubuğunun kendi penceresi gibi açıl
 
 **[Kurulum dosyasını indir](https://github.com/aliyamakali/angru/releases/latest/download/angru-setup.exe)** · **[Taşınabilir exe’yi indir](https://github.com/aliyamakali/angru/releases/latest/download/angru.exe)**
 
-64 bit Windows 11 içindir. Yönetici izni gerekmez. Program yaklaşık 1 MB’lık tek bir dosyadır. Dosyalar henüz dijital olarak imzalı değil; bu yüzden ilk açılışta Windows SmartScreen uyarı gösterebilir. İndirdiğiniz dosyayı denetlemek isterseniz SHA-256 değerleri [sürüm notlarında](https://github.com/aliyamakali/angru/releases/latest).
+64 bit Windows 11 içindir; Windows 10 desteği deneme aşamasındadır. Yönetici izni gerekmez. Program yaklaşık 1 MB’lık tek bir dosyadır. Dosyalar henüz dijital olarak imzalı değil; bu yüzden ilk açılışta Windows SmartScreen uyarı gösterebilir. İndirdiğiniz dosyayı denetlemek isterseniz SHA-256 değerleri [sürüm notlarında](https://github.com/aliyamakali/angru/releases/latest).
 
 <img src="docs/img/tr-taskbar-light.webp" width="820" alt="Açık temada, sabitlenmiş programlarla dolu Windows 11 görev çubuğu. Simgesinin üstünde açılan küçük angru penceresinde Word, Excel, PowerPoint, Outlook, Chrome ve Hesap Makinesi var.">
 
@@ -130,6 +130,10 @@ Evet, Masaüstü sekmesiyle. Yalnızca kısayolları gösterir; bütün masaüst
 **Yalnızca masaüstünü ya da Başlat Menüsü sekmesini kullanabilir miyim?**
 
 Evet. Gruplarınızı, Masaüstü sekmesini ve Başlat Menüsü sekmesini Ayarlar’dan ayrı ayrı açıp kapatırsınız. Bölüm gizliyken kısayollarınız korunur.
+
+**Windows 10’da çalışır mı?**
+
+Evet, deneme aşamasında: 64 bit Windows 10’un 21H2 ve 22H2 sürümlerinde. angru, ona yakın olan Windows Server 2022’de denendi, Windows 10’un kendisinde henüz denenmedi. Pencere orada düz renkli ve düz köşelidir. Sorun görürseniz GitHub’dan bildirin.
 
 **Kurmadan kullanabilir miyim?**
 

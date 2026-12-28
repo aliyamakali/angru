@@ -8,7 +8,7 @@ It opens on demand, like a flyout of the taskbar itself. **Nothing runs in the b
 
 **[Download the installer](https://github.com/aliyamakali/angru/releases/latest/download/angru-setup.exe)** · **[Download the portable exe](https://github.com/aliyamakali/angru/releases/latest/download/angru.exe)**
 
-For 64-bit Windows 11. No administrator rights needed. The program is a single file of about 1 MB. The files are not code-signed yet, so Windows SmartScreen may warn you on the first start. SHA-256 values are in the [release notes](https://github.com/aliyamakali/angru/releases/latest) if you want to check your download.
+For 64-bit Windows 11; Windows 10 as a trial. No administrator rights needed. The program is a single file of about 1 MB. The files are not code-signed yet, so Windows SmartScreen may warn you on the first start. SHA-256 values are in the [release notes](https://github.com/aliyamakali/angru/releases/latest) if you want to check your download.
 
 <img src="docs/img/en-taskbar-light.webp" width="820" alt="Windows 11 taskbar in the light theme with pinned programs. The small angru window is open above its icon and shows Word, Excel, PowerPoint, Outlook, Chrome and Calculator.">
 
@@ -130,6 +130,10 @@ Yes, with the Desktop tab. It shows shortcuts only; Settings has an option to sh
 **Can I use only one part, such as the desktop or the Start Menu tab?**
 
 Yes. In Settings you turn your groups, the Desktop tab and the Start Menu tab on and off separately. Your shortcuts are kept while a section is hidden.
+
+**Does it work on Windows 10?**
+
+Yes, as a trial, on 64-bit Windows 10 version 21H2 or 22H2. angru was tested on Windows Server 2022, which is close to it, but not yet on Windows 10 itself. The window there has a plain background and square corners. Please report problems on GitHub.
 
 **Can I use it without installing?**
 

@@ -324,6 +324,8 @@ impl Renderer {
         fill_rect(rt, brush, lay.tab_bar_rect, strip_tint);
         draw_hline(rt, brush, 0.0, lay.width, lay.tab_bar_rect.bottom(), p.divider);
 
+        // The emoji font of Windows 10 has no window emoji.
+        let start_icon = if ctx.has_backdrop { "🪟" } else { "💠" };
         for tab in &lay.tabs {
             let (is_active, is_hovered, label_owned) = match tab.target {
                 TabSlot::User(i) => (
@@ -344,9 +346,9 @@ impl Renderer {
                     ctx.active_tab_slot == TabSlot::StartMenu,
                     *ctx.hovered == HitTarget::StartMenuTab,
                     if tab.display_mode == TabDisplayMode::IconOnly {
-                        "🪟".to_string()
+                        start_icon.to_string()
                     } else {
-                        format!("🪟 {}", ctx.strings.tab_start_menu)
+                        format!("{start_icon} {}", ctx.strings.tab_start_menu)
                     },
                 ),
                 TabSlot::NewTab => (

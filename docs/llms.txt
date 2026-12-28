@@ -8,7 +8,7 @@
 - Size: The window is very small: 212 × 205 at 100% scaling, which is about 2% of a 1920 × 1080 screen. That fits six shortcuts at the normal icon size.
 - Sections: A window can have three sections: your own groups, the Desktop tab and the Start Menu tab. Use one, two or all three: only your groups, only the desktop, only the Start Menu tab, or any mix. You choose in Settings (⚙), separately for each group on the taskbar. You can also hide your own tabs one by one. Click a tab with the mouse wheel, as in a browser, or right-click it and choose Hide This Tab. angru asks first. To bring a tab back, turn it on again in Settings. Rename, hide and delete are together in the right-click menu of each of your tabs. In Settings you can also rename or delete the selected tab; nothing changes until you press Save. A double click on the open tab or F2 renames it. A small window with common emoji helps you mark tabs and shortcuts. The last of your own tabs can be hidden but not deleted.
 - After installing: Open Start and type angru. Right-click angru and choose Pin to taskbar. If you do not see it, look in the submenu of that menu. The angru icon is now on the taskbar. Click it to open your shortcuts.
-- System: 64-bit Windows 11. Free and open source (MIT). One program file of about 1 MB, as an installer or a portable exe. The files are not code-signed.
+- System: 64-bit Windows 11; 64-bit Windows 10 (21H2, 22H2) as a trial. Free and open source (MIT). One program file of about 1 MB, as an installer or a portable exe. The files are not code-signed.
 - Languages: 19, including English and Turkish.
 - Privacy: angru has no account, no ads and no tracking. The only thing it does online is the update check: it asks GitHub for the latest version number, and downloads the new version if you agree. As with any web request, GitHub sees your IP address, plus the angru version.
 
@@ -48,6 +48,10 @@ Yes, with the Desktop tab. It shows shortcuts only; Settings has an option to sh
 ### Can I use only one part, such as the desktop or the Start Menu tab?
 
 Yes. In Settings you turn your groups, the Desktop tab and the Start Menu tab on and off separately. Your shortcuts are kept while a section is hidden.
+
+### Does it work on Windows 10?
+
+Yes, as a trial, on 64-bit Windows 10 version 21H2 or 22H2. angru was tested on Windows Server 2022, which is close to it, but not yet on Windows 10 itself. The window there has a plain background and square corners. Please report problems on GitHub.
 
 ### Can I use it without installing?
 
