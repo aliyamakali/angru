@@ -1,6 +1,7 @@
 /target
 /data
 /test_data
+/dist
 *.pdb
 *.user
 *.tmp

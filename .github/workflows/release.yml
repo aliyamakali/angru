@@ -1,0 +1,79 @@
+name: release
+
+# Pushing a version tag such as v0.2.0 builds both downloads and creates a DRAFT release.
+# Nothing is public until the draft is published by hand on GitHub.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  # Runs every step except creating the release.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version and check the tag
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and "v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Build the installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup could not be installed" }
+          }
+          & $iscc "/DAppVersion=$env:VERSION" installer\angru.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Copy-Item target\release\angru.exe dist\angru.exe
+          Get-FileHash dist\*.exe | Format-Table Hash, Path -AutoSize | Out-String -Width 200
+
+      - name: Test the installer
+        run: |
+          $dir = "$env:RUNNER_TEMP\angru test"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B6B0F-6C1B-4B0B-9C59-3F0D0B7A5E21}_is1'
+          function Invoke-Setup($file, $arguments) {
+            $p = Start-Process $file $arguments -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$file ended with $($p.ExitCode)" }
+          }
+          function Assert($condition, $text) { if (-not $condition) { throw "Failed: $text" }; "OK: $text" }
+          $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          Invoke-Setup dist\angru-setup.exe "$silent /DIR=`"$dir`""
+          Assert ((Get-FileHash "$dir\angru.exe").Hash -eq (Get-FileHash dist\angru.exe).Hash) 'installed file is the built file'
+          Assert ((Get-ItemProperty $key).DisplayVersion -eq $env:VERSION) 'version is registered'
+          Assert (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\angru.lnk") 'Start menu entry exists'
+          New-Item -ItemType Directory "$dir\data" | Out-Null
+          Set-Content "$dir\data\keep.txt" 'user data'
+          Invoke-Setup dist\angru-setup.exe "$silent /DIR=`"$dir`""
+          Assert (Test-Path "$dir\data\keep.txt") 'installing again keeps user data'
+          Invoke-Setup "$dir\unins000.exe" $silent
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\unins000.exe"); $i++) { Start-Sleep -Milliseconds 500 }
+          Assert (-not (Test-Path "$dir\angru.exe")) 'program is removed'
+          Assert (-not (Test-Path $key)) 'registration is removed'
+          Assert (Test-Path "$dir\data\keep.txt") 'silent uninstall keeps user data'
+
+      - name: Create the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME dist\angru.exe dist\angru-setup.exe --draft --verify-tag --title "angru $env:VERSION" --notes "Draft" --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { throw "Creating the draft release failed" }

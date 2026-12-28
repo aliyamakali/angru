@@ -36,6 +36,23 @@ Standard PNG/ICO decoding adds unnecessary CPU and crate bloat. Instead, `angru`
 - Scans `FOLDERID_Desktop` and `FOLDERID_PublicDesktop` only when the user switches to the Desktop tab.
 - Uses combined directory modification time (`mtime`) stored in `data/cache/desktop_index.json` to skip re-scanning when unchanged.
 
+## Window Size
+- `DEFAULT_WINDOW_SIZE` (3 x 2 tiles) and `TALL_WINDOW_HEIGHT` (6 rows, for the Desktop and Start Menu tabs) are computed from the tile and bar sizes in `src/ui/layout.rs`.
+- `src/platform/dwm.rs` limits the size to the monitor's work area. When a tab change resizes the window, the edge next to the taskbar stays in place.
+- Only sizes set by the user are saved, separately for the two kinds of tab.
+
+## Search
+- `fold_for_search` applies NFKC with the Windows `NormalizeString` function, then drops the marks of Latin, Greek and Cyrillic letters, Arabic vowel signs and the Hindi nukta, and turns katakana into hiragana.
+- Marks that make another word stay: Japanese dakuten and Hindi vowel signs. It runs only while searching.
+
+## Updates (`src/update/`)
+1. After the first frame, a thread asks the GitHub API for the latest release if the last check is more than 24 hours old.
+2. If the user agrees, `angru.exe` is downloaded next to the running file and checked: size, file type and the SHA-256 value GitHub reports.
+3. The running file is renamed, the new one takes its place, and a failure puts the old one back. Leftover files are removed at the next start.
+4. When the window closes, the process ends and removes a file that was downloaded but not installed.
+
+The files are not code-signed: the check protects against damaged downloads, not against a taken-over GitHub account.
+
 ## Internationalization (i18n)
 - 19 languages compiled directly into `.rodata` as `const Strings` structs.
 - Zero `HashMap` lookups, zero runtime file parsing, compile-time guarantee that every language defines every key.

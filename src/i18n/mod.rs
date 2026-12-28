@@ -105,6 +105,17 @@ pub struct Strings {
     pub shortcut_created_msg: &'static str,
     pub err_save_failed: &'static str,
     pub err_load_failed: &'static str,
+    pub chk_check_updates: &'static str,
+    pub btn_check_now: &'static str,
+    pub update_available: &'static str,
+    pub update_confirm: &'static str,
+    pub update_installing: &'static str,
+    pub update_done: &'static str,
+    pub update_none: &'static str,
+    pub err_update_check: &'static str,
+    pub err_update_install: &'static str,
+    pub err_update_access: &'static str,
+    pub err_update_verify: &'static str,
     pub items_count_label: &'static str,
     pub tooltip_add: &'static str,
     pub tooltip_pin: &'static str,
@@ -208,6 +219,7 @@ mod tests {
             assert!(!lang.strings.sys_recycle_bin.is_empty());
             assert!(!lang.strings.err_save_failed.is_empty());
             assert!(!lang.strings.err_load_failed.is_empty());
+            assert!(!lang.strings.err_update_verify.is_empty());
             assert_eq!(get_strings(lang.code).settings_title, lang.strings.settings_title);
         }
         // Fallback check

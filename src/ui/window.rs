@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use windows::core::PCWSTR;
@@ -7,7 +8,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient, UpdateWindow, ValidateRect};
 use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE,
     TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RBUTTON, VK_RETURN,
@@ -43,7 +44,7 @@ use crate::model::{
     TAB_ID_START_MENU,
 };
 use crate::platform::apps::scan_installed_shortcuts;
-use crate::platform::dwm::{apply_win11_style, compute_flyout_rect};
+use crate::platform::dwm::{apply_win11_style, compute_flyout_rect, compute_resized_rect};
 use crate::platform::shell::{
     app_file_filter, icon_file_filter, is_system_dark_mode,
     launch_item, launch_system_shortcut, load_hicon_from_ico, open_file_location,
@@ -52,19 +53,22 @@ use crate::platform::shell::{
 };
 use crate::platform::{dpi_scale, to_wide_null, window_title_for_group, WINDOW_CLASS_NAME};
 use crate::ui::dialogs::{
-    show_edit_item_dialog, show_input_dialog, show_installed_apps_dialog, show_settings_dialog,
-    show_storage_issues,
+    confirm_and_install_update, show_edit_item_dialog, show_input_dialog,
+    show_installed_apps_dialog, show_settings_dialog, show_storage_issues, show_update_event,
 };
 use crate::ui::layout::{compute_layout, HitTarget, Layout, LayoutInput, TabSlot};
 use crate::ui::renderer::{DrawContext, Renderer};
+use crate::update::{Updater, WM_APP_UPDATE};
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_DPICHANGED: u32 = 0x02E0;
+const WM_ENTERSIZEMOVE: u32 = 0x0231;
 const WM_EXITSIZEMOVE: u32 = 0x0232;
 const CF_UNICODETEXT: u32 = 13;
 const WM_APP_OPEN_SETTINGS: u32 = 0x8001;
 const WM_APP_OPEN_ADD_MENU: u32 = 0x8002;
 const WM_APP_NEW_TAB: u32 = 0x8004;
+const WM_APP_INSTALL_UPDATE: u32 = 0x8006;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActiveTab {
@@ -140,6 +144,8 @@ struct AppState {
     height_px: u32,
     logical_w: f32,
     logical_h: f32,
+    /// Logical size when the user started moving or resizing the window.
+    size_before_drag: Option<(i32, i32)>,
     search_query: String,
     tab_search_queries: HashMap<String, String>,
     search_focused: bool,
@@ -157,6 +163,7 @@ struct AppState {
     grouped_sections: Vec<GroupedSection>,
     icon_big: HICON,
     icon_small: HICON,
+    updater: Arc<Updater>,
     bench_mode: bool,
     start_instant: Instant,
     t_cfg_ms: f64,
@@ -252,6 +259,7 @@ impl AppState {
                 .unwrap_or_default();
         }
         self.active_tab = tab;
+        self.fit_window_to_tab();
         if let ActiveTab::User(idx) = tab {
             self.group.active_tab_index = idx;
         }
@@ -499,6 +507,7 @@ impl AppState {
             flat_indices: &self.filtered_indices,
             grouped_sections: grouped_opt,
             show_add_tile: !self.active_tab.is_virtual() && effective_query.is_empty(),
+            update_available: self.updater.available().is_some(),
             scroll_y: self.scroll_y,
         });
         self.scroll_y = self.layout.scroll_y;
@@ -542,6 +551,10 @@ impl AppState {
                 Some(self.strings.system_shortcut_label(*k).to_string())
             }
             HitTarget::Tile(idx) => self.active_items().get(*idx).map(|it| it.name.clone()),
+            HitTarget::UpdateNotice => self
+                .updater
+                .available()
+                .map(|v| format!("{} {v}", self.strings.update_available)),
             _ => None,
         }
     }
@@ -549,7 +562,12 @@ impl AppState {
     fn paint(&mut self) {
         self.recompute_layout();
         let tab_labels = self.tab_labels();
-        let hint = self.status_hint();
+        let hint = if self.updater.is_user_job_running() {
+            Some(self.strings.update_installing.to_string())
+        } else {
+            self.status_hint()
+        };
+        let update_label = self.updater.available().map(|v| format!("↑ {v}"));
         let selected_item_index = self
             .selected_pos
             .and_then(|pos| self.layout.tiles.get(pos).map(|t| t.item_index));
@@ -584,6 +602,7 @@ impl AppState {
             dragging_tab: self.tab_drag.as_ref().filter(|d| d.active).map(|d| d.slot),
             drop_target_tab: self.tab_drag.as_ref().filter(|d| d.active).and_then(|d| d.drop_target),
             status_hint: hint.as_deref(),
+            update_label: update_label.as_deref(),
             strings: self.strings,
         };
 
@@ -734,6 +753,7 @@ impl AppState {
         let safe_id = sanitize_slug(new_group_id);
         self.group = self.paths.load_group(&safe_id, self.strings.tab_general);
         self.active_tab = resolve_saved_active_tab(&self.group, &self.config);
+        self.fit_window_to_tab();
         self.search_query.clear();
         self.tab_search_queries.clear();
         self.scroll_y = 0.0;
@@ -1321,6 +1341,7 @@ impl AppState {
             &self.paths,
             &self.group.id,
             self.strings,
+            &self.updater,
         ) {
             self.config = res.config;
             let _ = self.paths.save_config(&self.config);
@@ -1361,14 +1382,10 @@ impl AppState {
             if OpenClipboard(self.hwnd).is_ok() {
                 if let Ok(handle) = GetClipboardData(CF_UNICODETEXT) {
                     let hmem = windows::Win32::Foundation::HGLOBAL(handle.0);
+                    let units = GlobalSize(hmem) / 2;
                     let ptr = GlobalLock(hmem) as *const u16;
                     if !ptr.is_null() {
-                        let mut len = 0usize;
-                        while *ptr.add(len) != 0 && len < 256 {
-                            len += 1;
-                        }
-                        let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
-                        let clean: String = s.chars().filter(|c| !c.is_control()).collect();
+                        let clean = clipboard_text(std::slice::from_raw_parts(ptr, units.min(256)));
                         self.search_query.push_str(&clean);
                         self.selected_pos = if self.search_query.is_empty() {
                             None
@@ -1384,19 +1401,72 @@ impl AppState {
         }
     }
 
-    fn save_current_window_size(&mut self) {
+    fn logical_window_size(&self) -> Option<(i32, i32)> {
         let mut rc = RECT::default();
-        if unsafe { GetWindowRect(self.hwnd, &mut rc) }.is_ok() {
-            let w_logical = ((rc.right - rc.left) as f32 / self.dpi_scale).round() as i32;
-            let h_logical = ((rc.bottom - rc.top) as f32 / self.dpi_scale).round() as i32;
-            let w_clamped = w_logical.clamp(185, 1100);
-            let h_clamped = h_logical.clamp(180, 900);
-            if self.config.window_width != w_clamped || self.config.window_height != h_clamped {
-                self.config.window_width = w_clamped;
-                self.config.window_height = h_clamped;
-                let _ = self.paths.save_config(&self.config);
+        unsafe { GetWindowRect(self.hwnd, &mut rc) }.ok()?;
+        let logical = |px: i32| (px as f32 / self.dpi_scale).round() as i32;
+        Some((
+            logical(rc.right - rc.left).clamp(185, 1100),
+            logical(rc.bottom - rc.top).clamp(180, 900),
+        ))
+    }
+
+    /// Called after the user moved or resized the window. Sizes that angru chose are not saved.
+    fn save_window_size_set_by_user(&mut self) {
+        let before = self.size_before_drag.take();
+        let Some(size) = self.logical_window_size() else {
+            return;
+        };
+        if before.is_some_and(|b| b != size) {
+            self.config.set_window_size(self.active_tab.is_virtual(), size);
+            let _ = self.paths.save_config(&self.config);
+        }
+    }
+
+    /// The Desktop and Start Menu tabs use a taller window than the user's own tabs.
+    fn fit_window_to_tab(&mut self) {
+        let size = self.config.window_size(self.active_tab.is_virtual());
+        let mut cur = RECT::default();
+        if unsafe { GetWindowRect(self.hwnd, &mut cur) }.is_err() {
+            return;
+        }
+        let Some(new) = compute_resized_rect(cur, size).filter(|new| *new != cur) else {
+            return;
+        };
+        let (w, h) = (new.right - new.left, new.bottom - new.top);
+        if (w, h) == (cur.right - cur.left, cur.bottom - cur.top) {
+            return;
+        }
+        unsafe {
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+            if SetWindowPos(self.hwnd, None, new.left, new.top, w, h, flags).is_err() {
+                return;
             }
         }
+        self.width_px = w as u32;
+        self.height_px = h as u32;
+        self.logical_w = w as f32 / self.dpi_scale;
+        self.logical_h = h as f32 / self.dpi_scale;
+        self.request_repaint();
+    }
+
+    /// Selects a clicked tab and gets ready to drag it.
+    fn press_tab(&mut self, tab: ActiveTab) {
+        self.set_active_tab_and_save(tab);
+        // The window may have moved under the cursor, so ask where the cursor is now.
+        let mut pt = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut pt);
+            let _ = ScreenToClient(self.hwnd, &mut pt);
+            let _ = SetCapture(self.hwnd);
+        }
+        self.tab_drag = Some(TabDragState {
+            slot: tab.to_slot(),
+            start_x: pt.x as f32 / self.dpi_scale,
+            active: false,
+            drop_target: None,
+        });
+        self.request_repaint();
     }
 }
 
@@ -1406,6 +1476,15 @@ fn resolve_dark_mode(theme: ThemeMode) -> bool {
         ThemeMode::Dark => true,
         ThemeMode::Light => false,
     }
+}
+
+/// Text up to the terminator. Another program may have put it there without one.
+fn clipboard_text(units: &[u16]) -> String {
+    let len = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+    String::from_utf16_lossy(&units[..len])
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect()
 }
 
 unsafe fn append_menu_str(
@@ -1447,7 +1526,8 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
         };
         let _ = RegisterClassW(&wc);
 
-        let (rect, _scale) = compute_flyout_rect(config.window_width, config.window_height);
+        let initial_tab = resolve_saved_active_tab(&group, &config);
+        let rect = compute_flyout_rect(config.window_size(initial_tab.is_virtual()));
         let w_px = (rect.right - rect.left).max(185);
         let h_px = (rect.bottom - rect.top).max(180);
         let title_w = to_wide_null(&window_title_for_group(&group.id));
@@ -1479,7 +1559,6 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
         let ch = (crect.bottom - crect.top).max(1) as u32;
         let actual_scale = dpi_scale(hwnd);
 
-        let initial_tab = resolve_saved_active_tab(&group, &config);
         let initial_search_focused = match initial_tab {
             ActiveTab::User(idx) => group
                 .tabs
@@ -1505,6 +1584,7 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
             height_px: ch,
             logical_w: cw as f32 / actual_scale,
             logical_h: ch as f32 / actual_scale,
+            size_before_drag: None,
             search_query: String::new(),
             tab_search_queries: HashMap::new(),
             search_focused: initial_search_focused,
@@ -1522,6 +1602,7 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
             grouped_sections: Vec::new(),
             icon_big: HICON::default(),
             icon_small: HICON::default(),
+            updater: Updater::new(opts.data_paths.update_state_file.clone(), hwnd),
             bench_mode: opts.bench_mode,
             start_instant: opts.start_instant,
             t_cfg_ms,
@@ -1537,6 +1618,11 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
         state.t_wnd_ms = opts.start_instant.elapsed().as_secs_f64() * 1000.0;
         let _ = UpdateWindow(hwnd);
 
+        if !opts.bench_mode {
+            // After the first frame, so the check never delays opening.
+            state.updater.start_daily_check(state.config.check_updates);
+        }
+
         let state_ptr: *mut AppState = &mut *state;
         let mut msg = MSG::default();
         loop {
@@ -1546,6 +1632,14 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
                 (*state_ptr).modal_open = true;
                 show_storage_issues(hwnd, &opts.data_paths, (*state_ptr).strings);
                 (*state_ptr).modal_open = false;
+                let _ = SetForegroundWindow(hwnd);
+            }
+            if let Some(event) = (*state_ptr).updater.take_event() {
+                (*state_ptr).modal_open = true;
+                let updater = Arc::clone(&(*state_ptr).updater);
+                show_update_event(hwnd, &updater, (*state_ptr).strings, event);
+                (*state_ptr).modal_open = false;
+                (*state_ptr).request_repaint();
                 let _ = SetForegroundWindow(hwnd);
             }
             if GetMessageW(&mut msg, None, 0, 0).0 <= 0 {
@@ -1622,7 +1716,11 @@ unsafe extern "system" fn wnd_proc(
             return LRESULT(0);
         }
         WM_EXITSIZEMOVE => {
-            st.save_current_window_size();
+            st.save_window_size_set_by_user();
+            return LRESULT(0);
+        }
+        WM_ENTERSIZEMOVE => {
+            st.size_before_drag = st.logical_window_size();
             return LRESULT(0);
         }
         WM_PAINT => {
@@ -1856,6 +1954,7 @@ unsafe extern "system" fn wnd_proc(
                     | HitTarget::StartMenuTab
                     | HitTarget::NewTabButton
                     | HitTarget::Tile(_)
+                    | HitTarget::UpdateNotice
                     | HitTarget::SystemShortcut(_) => IDC_HAND,
                     HitTarget::GridArea | HitTarget::None => IDC_ARROW,
                 };
@@ -1931,39 +2030,9 @@ unsafe extern "system" fn wnd_proc(
                 HitTarget::SettingsButton => {
                     let _ = PostMessageW(hwnd, WM_APP_OPEN_SETTINGS, WPARAM(0), LPARAM(0));
                 }
-                HitTarget::Tab(idx) => {
-                    st.set_active_tab_and_save(ActiveTab::User(idx));
-                    st.tab_drag = Some(TabDragState {
-                        slot: TabSlot::User(idx),
-                        start_x: x,
-                        active: false,
-                        drop_target: None,
-                    });
-                    let _ = SetCapture(hwnd);
-                    st.request_repaint();
-                }
-                HitTarget::DesktopTab => {
-                    st.set_active_tab_and_save(ActiveTab::Desktop);
-                    st.tab_drag = Some(TabDragState {
-                        slot: TabSlot::Desktop,
-                        start_x: x,
-                        active: false,
-                        drop_target: None,
-                    });
-                    let _ = SetCapture(hwnd);
-                    st.request_repaint();
-                }
-                HitTarget::StartMenuTab => {
-                    st.set_active_tab_and_save(ActiveTab::StartMenu);
-                    st.tab_drag = Some(TabDragState {
-                        slot: TabSlot::StartMenu,
-                        start_x: x,
-                        active: false,
-                        drop_target: None,
-                    });
-                    let _ = SetCapture(hwnd);
-                    st.request_repaint();
-                }
+                HitTarget::Tab(idx) => st.press_tab(ActiveTab::User(idx)),
+                HitTarget::DesktopTab => st.press_tab(ActiveTab::Desktop),
+                HitTarget::StartMenuTab => st.press_tab(ActiveTab::StartMenu),
                 HitTarget::NewTabButton => {
                     let _ = PostMessageW(hwnd, WM_APP_NEW_TAB, WPARAM(0), LPARAM(0));
                 }
@@ -1975,6 +2044,9 @@ unsafe extern "system" fn wnd_proc(
                     if st.config.close_on_launch && !st.pinned {
                         let _ = DestroyWindow(hwnd);
                     }
+                }
+                HitTarget::UpdateNotice => {
+                    let _ = PostMessageW(hwnd, WM_APP_INSTALL_UPDATE, WPARAM(0), LPARAM(0));
                 }
                 HitTarget::None | HitTarget::GridArea => {
                     st.search_focused = false;
@@ -2108,17 +2180,15 @@ unsafe extern "system" fn wnd_proc(
                 let len = st.layout.tiles.len();
                 if len > 0 {
                     let cur = st.selected_pos.unwrap_or(0).min(len - 1);
-                    let row_step = if st.active_view_mode() == ViewMode::List { 1 } else { 4 };
                     let next = if vk == VK_LEFT.0 {
                         cur.saturating_sub(1)
                     } else if vk == VK_RIGHT.0 {
                         (cur + 1).min(len - 1)
-                    } else if vk == VK_UP.0 {
-                        cur.saturating_sub(row_step)
                     } else {
-                        (cur + row_step).min(len - 1)
+                        st.layout.tile_in_next_row(cur, vk == VK_DOWN.0)
                     };
                     st.selected_pos = Some(next);
+                    st.scroll_y = st.layout.scroll_to_show(next);
                     st.request_repaint();
                 }
                 return LRESULT(0);
@@ -2141,7 +2211,9 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_ACTIVATE => {
             let active = (wparam.0 & 0xFFFF) as u32;
-            if active == WA_INACTIVE && !st.pinned && !st.modal_open && !st.bench_mode {
+            let keep_open =
+                st.pinned || st.modal_open || st.bench_mode || st.updater.is_user_job_running();
+            if active == WA_INACTIVE && !keep_open {
                 let rbtn_down = (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0;
                 if !rbtn_down {
                     let _ = DestroyWindow(hwnd);
@@ -2157,6 +2229,21 @@ unsafe extern "system" fn wnd_proc(
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
             st.show_add_menu(pt);
+            return LRESULT(0);
+        }
+        WM_APP_UPDATE => {
+            // Results of user actions are shown by the message loop in `run_flyout`.
+            st.request_repaint();
+            return LRESULT(0);
+        }
+        WM_APP_INSTALL_UPDATE => {
+            if let Some(version) = st.updater.available() {
+                st.modal_open = true;
+                confirm_and_install_update(hwnd, &st.updater, st.strings, version);
+                st.modal_open = false;
+                let _ = SetForegroundWindow(hwnd);
+                st.request_repaint();
+            }
             return LRESULT(0);
         }
         WM_APP_NEW_TAB => {
@@ -2180,4 +2267,17 @@ unsafe extern "system" fn wnd_proc(
     }
 
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_text_stays_inside_the_buffer() {
+        let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(clipboard_text(&units("no terminator")), "no terminator");
+        assert_eq!(clipboard_text(&units("ab\r\nc\0hidden")), "abc");
+        assert_eq!(clipboard_text(&[]), "");
+    }
 }

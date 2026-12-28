@@ -46,81 +46,188 @@ pub fn apply_win11_style(hwnd: HWND, dark_mode: bool) {
     }
 }
 
-/// Computes the popup flyout rect anchored cleanly beside the taskbar near the cursor.
-pub fn compute_flyout_rect(logical_w: i32, logical_h: i32) -> (RECT, f32) {
-    unsafe {
-        let mut cursor = POINT::default();
-        let _ = GetCursorPos(&mut cursor);
+/// Bounds and scaling of the monitor under a point, in physical pixels.
+#[derive(Debug, Clone, Copy)]
+struct Screen {
+    /// Area without the taskbar.
+    work: RECT,
+    monitor: RECT,
+    scale: f32,
+}
 
-        let hmon = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
-        let mut mi = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let ok = GetMonitorInfoW(hmon, &mut mi).as_bool();
-
-        let mut dpi_x = 0u32;
-        let mut dpi_y = 0u32;
-        let dpi = if ok && GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_ok() && dpi_x > 0 {
-            dpi_x as f32
-        } else {
-            GetDpiForSystem().max(96) as f32
-        };
-        let scale = dpi / 96.0;
-        let w = (logical_w as f32 * scale).round() as i32;
-        let h = (logical_h as f32 * scale).round() as i32;
-        let gap = (8.0 * scale).round() as i32;
-
-        if !ok {
-            return (
-                RECT {
-                    left: 100,
-                    top: 100,
-                    right: 100 + w,
-                    bottom: 100 + h,
-                },
-                scale,
-            );
+impl Screen {
+    fn at(point: POINT) -> Option<Self> {
+        unsafe {
+            let hmon = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                return None;
+            }
+            let mut dpi_x = 0u32;
+            let mut dpi_y = 0u32;
+            let known = GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_ok();
+            let dpi = if known && dpi_x > 0 { dpi_x } else { GetDpiForSystem().max(96) };
+            Some(Self {
+                work: mi.rcWork,
+                monitor: mi.rcMonitor,
+                scale: dpi as f32 / 96.0,
+            })
         }
+    }
 
-        let work = mi.rcWork;
-        let mon = mi.rcMonitor;
-        let w = w.min((work.right - work.left - gap * 2).max(185));
-        let h = h.min((work.bottom - work.top - gap * 2).max(180));
+    fn gap(&self) -> i32 {
+        (8.0 * self.scale).round() as i32
+    }
 
-        // Detect taskbar edge by comparing rcWork vs rcMonitor.
-        let taskbar_bottom = work.bottom < mon.bottom;
-        let taskbar_top = work.top > mon.top;
-        let taskbar_left = work.left > mon.left;
-        let taskbar_right = work.right < mon.right;
+    /// Physical window size, never larger than the work area.
+    fn window_size(&self, logical: (i32, i32)) -> (i32, i32) {
+        let px = |v: i32| (v as f32 * self.scale).round() as i32;
+        let max_w = (self.work.right - self.work.left - self.gap() * 2).max(185);
+        let max_h = (self.work.bottom - self.work.top - self.gap() * 2).max(180);
+        (px(logical.0).min(max_w), px(logical.1).min(max_h))
+    }
 
-        let (mut left, mut top) = if taskbar_bottom {
-            (cursor.x - w / 2, work.bottom - h - gap)
-        } else if taskbar_top {
-            (cursor.x - w / 2, work.top + gap)
-        } else if taskbar_left {
-            (work.left + gap, cursor.y - h / 2)
-        } else if taskbar_right {
-            (work.right - w - gap, cursor.y - h / 2)
+    fn taskbar_edge(&self) -> Edge {
+        if self.work.bottom < self.monitor.bottom {
+            Edge::Bottom
+        } else if self.work.top > self.monitor.top {
+            Edge::Top
+        } else if self.work.left > self.monitor.left {
+            Edge::Left
+        } else if self.work.right < self.monitor.right {
+            Edge::Right
         } else {
-            // Auto-hidden taskbar or full monitor work area: anchor above bottom edge near cursor.
-            (cursor.x - w / 2, work.bottom - h - gap)
+            // Hidden taskbar: open above the bottom edge.
+            Edge::Bottom
+        }
+    }
+
+    /// Where the window opens: beside the taskbar, near the cursor.
+    fn flyout_rect(&self, cursor: POINT, logical: (i32, i32)) -> RECT {
+        let (w, h) = self.window_size(logical);
+        let (work, gap) = (self.work, self.gap());
+        let (left, top) = match self.taskbar_edge() {
+            Edge::Bottom => (cursor.x - w / 2, work.bottom - h - gap),
+            Edge::Top => (cursor.x - w / 2, work.top + gap),
+            Edge::Left => (work.left + gap, cursor.y - h / 2),
+            Edge::Right => (work.right - w - gap, cursor.y - h / 2),
         };
+        self.rect_inside(left, top, w, h, gap)
+    }
 
-        // Clamp strictly inside work area.
-        left = left.clamp(work.left + gap, (work.right - w - gap).max(work.left + gap));
-        top = top.clamp(work.top + gap, (work.bottom - h - gap).max(work.top + gap));
+    /// Resizes an open window. The side next to the taskbar stays in place.
+    fn resized_rect(&self, cur: RECT, logical: (i32, i32)) -> RECT {
+        let (w, h) = self.window_size(logical);
+        let center_x = cur.left + (cur.right - cur.left - w) / 2;
+        let (left, top) = match self.taskbar_edge() {
+            Edge::Bottom => (center_x, cur.bottom - h),
+            Edge::Top => (center_x, cur.top),
+            Edge::Left => (cur.left, cur.top),
+            Edge::Right => (cur.right - w, cur.top),
+        };
+        self.rect_inside(left, top, w, h, 0)
+    }
 
-        (
-            RECT {
-                left,
-                top,
-                right: left + w,
-                bottom: top + h,
-            },
-            scale,
-        )
+    fn rect_inside(&self, left: i32, top: i32, w: i32, h: i32, gap: i32) -> RECT {
+        let (min_x, min_y) = (self.work.left + gap, self.work.top + gap);
+        let left = left.clamp(min_x, (self.work.right - w - gap).max(min_x));
+        let top = top.clamp(min_y, (self.work.bottom - h - gap).max(min_y));
+        RECT { left, top, right: left + w, bottom: top + h }
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
 
+/// Computes where the flyout opens for a logical window size.
+pub fn compute_flyout_rect(logical: (i32, i32)) -> RECT {
+    let mut cursor = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut cursor);
+    }
+    match Screen::at(cursor) {
+        Some(screen) => screen.flyout_rect(cursor, logical),
+        None => RECT { left: 100, top: 100, right: 100 + logical.0, bottom: 100 + logical.1 },
+    }
+}
+
+/// Computes the new bounds of an open flyout whose logical size changes.
+pub fn compute_resized_rect(cur: RECT, logical: (i32, i32)) -> Option<RECT> {
+    let center = POINT {
+        x: cur.left + (cur.right - cur.left) / 2,
+        y: cur.top + (cur.bottom - cur.top) / 2,
+    };
+    Screen::at(center).map(|screen| screen.resized_rect(cur, logical))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::layout::{DEFAULT_WINDOW_SIZE, TALL_WINDOW_HEIGHT};
+
+    const SMALL: (i32, i32) = DEFAULT_WINDOW_SIZE;
+    const TALL: (i32, i32) = (DEFAULT_WINDOW_SIZE.0, TALL_WINDOW_HEIGHT);
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+        RECT { left, top, right, bottom }
+    }
+
+    fn screen(work: RECT, scale: f32) -> Screen {
+        Screen { work, monitor: rect(0, 0, 1920, 1080), scale }
+    }
+
+    #[test]
+    fn growing_keeps_the_side_next_to_the_taskbar() {
+        let cursor = POINT { x: 900, y: 500 };
+        for (work, edge) in [
+            (rect(0, 0, 1920, 1032), Edge::Bottom),
+            (rect(0, 48, 1920, 1080), Edge::Top),
+            (rect(60, 0, 1920, 1080), Edge::Left),
+            (rect(0, 0, 1860, 1080), Edge::Right),
+            (rect(0, 0, 1920, 1080), Edge::Bottom),
+        ] {
+            let s = screen(work, 1.0);
+            assert_eq!(s.taskbar_edge(), edge);
+            let small = s.flyout_rect(cursor, SMALL);
+            let tall = s.resized_rect(small, TALL);
+            assert_eq!(tall.bottom - tall.top, TALL.1);
+            match edge {
+                Edge::Bottom => assert_eq!(tall.bottom, small.bottom),
+                Edge::Top => assert_eq!(tall.top, small.top),
+                Edge::Left => assert_eq!(tall.left, small.left),
+                Edge::Right => assert_eq!(tall.right, small.right),
+            }
+            if matches!(edge, Edge::Bottom | Edge::Top) {
+                assert_eq!(s.resized_rect(tall, SMALL), small, "back to the start");
+                assert_eq!(s.flyout_rect(cursor, TALL), tall, "same place when opened tall");
+            }
+        }
+    }
+
+    #[test]
+    fn window_never_leaves_the_work_area() {
+        let work = rect(0, 0, 1920, 1032);
+        for scale in [1.0, 1.25, 1.5, 2.0, 2.5, 3.0] {
+            let s = screen(work, scale);
+            for x in [0, 960, 1919] {
+                let small = s.flyout_rect(POINT { x, y: 1060 }, SMALL);
+                for r in [small, s.resized_rect(small, TALL), s.resized_rect(small, (1100, 900))] {
+                    assert!(r.left >= work.left && r.right <= work.right, "{scale} {r:?}");
+                    assert!(r.top >= work.top && r.bottom <= work.bottom, "{scale} {r:?}");
+                }
+            }
+        }
+        // Moved to the top of the screen by hand: the tab row stays reachable.
+        let s = screen(work, 1.0);
+        let grown = s.resized_rect(rect(100, 10, 312, 214), TALL);
+        assert_eq!((grown.top, grown.bottom), (0, TALL.1));
+    }
+}

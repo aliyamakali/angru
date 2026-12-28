@@ -8,6 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use windows::Win32::Globalization::{
+    NormalizationD, NormalizationKC, NormalizeString, NORM_FORM,
+};
 
 use super::config::{AppConfig, SortMode};
 use super::group::{GroupData, ItemKind, ShortcutItem};
@@ -41,6 +44,7 @@ pub struct DataPaths {
     pub group_icons_dir: PathBuf,
     pub desktop_cache_file: PathBuf,
     pub startmenu_cache_file: PathBuf,
+    pub update_state_file: PathBuf,
     pub links_dir: PathBuf,
     pub shortcuts_dir: PathBuf,
     issues: Arc<Mutex<IssueLog>>,
@@ -67,6 +71,7 @@ impl DataPaths {
             group_icons_dir: cache_dir.join("group_icons"),
             desktop_cache_file: cache_dir.join("desktop_index.json"),
             startmenu_cache_file: cache_dir.join("startmenu_index.json"),
+            update_state_file: cache_dir.join("update.json"),
             links_dir: root.join("links"),
             shortcuts_dir: root.join("shortcuts"),
             root,
@@ -370,12 +375,83 @@ pub struct GroupedSection {
 }
 
 /// Filters `items` by `query` (prefix, middle-word, substring, and multi-token matching) and sorts by `sort`.
+/// Folds a name or query for searching, so accents and similar marks can be typed or left out.
+/// Marks that make a different word (Japanese dakuten, Hindi vowel signs) are kept. Only used
+/// while searching; `normalize_for_search` stays in charge of sorting and duplicate checks.
+pub fn fold_for_search(input: &str) -> String {
+    if input.is_ascii() {
+        return input.to_ascii_lowercase();
+    }
+    // Compatibility composition also unifies full-width and half-width forms.
+    let composed = normalize_string(NormalizationKC, input);
+    let mut out = String::with_capacity(composed.len());
+    let mut plain = [0u8; 4];
+    for ch in composed.chars() {
+        let decomposed = match ch {
+            // Latin, Greek and Cyrillic letters: split off their marks.
+            '\u{00C0}'..='\u{024F}' | '\u{0370}'..='\u{04FF}' | '\u{1E00}'..='\u{1FFF}' => {
+                normalize_string(NormalizationD, ch.encode_utf8(&mut plain))
+            }
+            _ => ch.to_string(),
+        };
+        for c in decomposed.chars().flat_map(char::to_lowercase) {
+            match c {
+                // Combining marks, Arabic vowel signs and tatweel, Hindi nukta.
+                '\u{0300}'..='\u{036F}'
+                | '\u{0640}'
+                | '\u{064B}'..='\u{065F}'
+                | '\u{0670}'
+                | '\u{093C}' => {}
+                // Letters whose mark is part of the shape.
+                'ı' => out.push('i'),
+                'ł' => out.push('l'),
+                'ø' => out.push('o'),
+                'đ' | 'ð' => out.push('d'),
+                'ħ' => out.push('h'),
+                'þ' => out.push_str("th"),
+                'ß' => out.push_str("ss"),
+                'æ' => out.push_str("ae"),
+                'œ' => out.push_str("oe"),
+                'ς' => out.push('σ'),
+                'ґ' => out.push('г'),
+                // Alef with madda, hamza or wasla.
+                '\u{0622}' | '\u{0623}' | '\u{0625}' | '\u{0671}' => out.push('\u{0627}'),
+                // Hindi letters that contain a nukta.
+                '\u{0929}' => out.push('\u{0928}'),
+                '\u{0931}' => out.push('\u{0930}'),
+                '\u{0934}' => out.push('\u{0933}'),
+                // Katakana to hiragana.
+                '\u{30A1}'..='\u{30F6}' => {
+                    out.push(char::from_u32(c as u32 - 0x60).unwrap_or(c));
+                }
+                c => out.push(c),
+            }
+        }
+    }
+    out
+}
+
+/// Unicode normalization by Windows. Returns the input unchanged if Windows rejects it.
+fn normalize_string(form: NORM_FORM, input: &str) -> String {
+    let wide: Vec<u16> = input.encode_utf16().collect();
+    if wide.is_empty() {
+        return String::new();
+    }
+    // Large enough for every form, which grows a UTF-16 text at most 18 times.
+    let mut buf = vec![0u16; wide.len() * 18];
+    let len = unsafe { NormalizeString(form, &wide, Some(&mut buf)) };
+    if len <= 0 {
+        return input.to_string();
+    }
+    String::from_utf16_lossy(&buf[..len as usize])
+}
+
 pub fn filter_and_sort_indices(
     items: &[ShortcutItem],
     query: &str,
     sort: SortMode,
 ) -> Vec<usize> {
-    let norm_q = normalize_for_search(query.trim());
+    let norm_q = fold_for_search(query.trim());
     let tokens: Vec<&str> = norm_q.split_whitespace().collect();
     let mut matched: Vec<(usize, i32)> = Vec::with_capacity(items.len());
 
@@ -384,7 +460,7 @@ pub fn filter_and_sort_indices(
             matched.push((idx, 0));
             continue;
         }
-        let norm_name = normalize_for_search(&item.name);
+        let norm_name = fold_for_search(&item.name);
         if norm_name.starts_with(&norm_q) {
             matched.push((idx, 0));
         } else if norm_name
@@ -397,8 +473,8 @@ pub fn filter_and_sort_indices(
         } else if tokens.len() > 1 && tokens.iter().all(|t| norm_name.contains(t)) {
             matched.push((idx, 3));
         } else {
-            let norm_group = normalize_for_search(&item.subgroup);
-            let norm_target = normalize_for_search(&item.target);
+            let norm_group = fold_for_search(&item.subgroup);
+            let norm_target = fold_for_search(&item.target);
             if tokens
                 .iter()
                 .all(|t| norm_name.contains(t) || norm_group.contains(t) || norm_target.contains(t))
@@ -736,6 +812,62 @@ mod tests {
         let sections = build_grouped_sections(&items, &[0, 1], "Pinned", "Apps", "Folders", "Other");
         assert_eq!(sections[0].label, "Pinned");
         assert_eq!(sections[0].item_indices, vec![0]);
+    }
+
+    #[test]
+    fn search_works_with_and_without_marks_in_every_language() {
+        let finds = |name: &str, query: &str| {
+            let item = ShortcutItem { name: name.into(), ..Default::default() };
+            !filter_and_sort_indices(&[item], query, SortMode::Manual).is_empty()
+        };
+        for (name, queries) in [
+            ("Çöp Kutusu", &["cop", "çöp", "ÇÖP", "KUTU"][..]),
+            ("Işık İzmir", &["isik", "ışık", "İZMİR", "izmir"]),
+            ("Cafe", &["café", "cafe\u{301}"]),
+            ("Café", &["cafe", "CAFÉ", "cafe\u{301}"]),
+            ("Cafe\u{301}", &["cafe", "café"]),
+            ("Œuvres françaises", &["oeuvres", "œuvre", "francaises"]),
+            ("Straße Übersicht", &["strasse", "straße", "STRAẞE", "ubersicht"]),
+            ("Año Configuración", &["ano", "año", "configuracion"]),
+            ("Coração", &["coracao", "coração"]),
+            ("Città Perché", &["citta", "perche"]),
+            ("Coördinatie", &["coordinatie"]),
+            ("Łódź Książka", &["lodz", "łódź", "ksiazka"]),
+            ("Søk Æble Đà Nẵng", &["sok", "aeble", "da nang"]),
+            ("Ёлка Мой", &["елка", "ёлка", "мой", "мои"]),
+            ("Їжа Ґанок", &["іжа", "їжа", "ганок"]),
+            ("\u{0623}\u{064E}\u{0644}\u{0639}\u{0640}\u{0627}\u{0628}", &["\u{0627}\u{0644}\u{0639}\u{0627}\u{0628}", "\u{0623}\u{0644}\u{0639}\u{0627}\u{0628}"]),
+            ("\u{0622}\u{0648}\u{0627}\u{0632}", &["\u{0627}\u{0648}\u{0627}\u{0632}"]),
+            ("ゲーム ＡＢＣ", &["げーむ", "ｹﾞｰﾑ", "abc"]),
+            ("ひらがな", &["ヒラガナ"]),
+            ("한글", &["한글", "한", "\u{1112}\u{1161}\u{11AB}"]),
+            ("微信２", &["微信2", "信"]),
+            ("\u{095E}\u{093C}\u{093E}\u{0907}\u{0932}", &["\u{092B}\u{093E}\u{0907}\u{0932}"]),
+            ("\u{092B}\u{093C}\u{094B}\u{0928}", &["\u{092B}\u{094B}\u{0928}", "\u{095E}\u{094B}\u{0928}"]),
+            ("Tetapan Fail", &["tetapan", "FAIL"]),
+        ] {
+            for query in queries {
+                assert!(finds(name, query), "{query} should find {name}");
+            }
+        }
+        for (name, query) in [
+            ("ゲーム", "ケーム"),
+            ("はし", "ばし"),
+            ("한글", "하"),
+            ("\u{0915}\u{093F}\u{0924}\u{093E}\u{092C}", "\u{0915}\u{0924}\u{093E}\u{092C}"),
+            ("Сыр", "сир"),
+            ("Café", "cafi"),
+            ("微信", "信微"),
+        ] {
+            assert!(!finds(name, query), "{query} should not find {name}");
+        }
+    }
+
+    #[test]
+    fn names_that_start_with_the_query_still_come_first() {
+        let named = |name: &str| ShortcutItem { name: name.into(), ..Default::default() };
+        let items = [named("Le Café"), named("Decafé"), named("Café Player")];
+        assert_eq!(filter_and_sort_indices(&items, "cafe", SortMode::Manual), vec![2, 0, 1]);
     }
 
     #[test]

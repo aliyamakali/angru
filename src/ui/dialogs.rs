@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -16,7 +17,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
     TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON,
     BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
-    CW_USEDEFAULT, ES_AUTOHSCROLL, GWLP_USERDATA, HMENU, HWND_TOPMOST, IDC_ARROW, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MSG,
+    CW_USEDEFAULT, ES_AUTOHSCROLL, GWLP_USERDATA, HMENU, HWND_TOPMOST, IDC_ARROW, IDYES, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
+    MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MSG,
     SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
     WM_COMMAND, WM_CREATE, WM_DESTROY, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME,
     WS_EX_TOPMOST, WS_GROUP, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
@@ -25,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::i18n::{Strings, LANGUAGES};
 use crate::icons::composite::rebuild_group_ico;
 use crate::icons::IconCache;
-use crate::model::storage::normalize_for_search;
+use crate::model::storage::fold_for_search;
 use crate::model::{
     AppConfig, DataPaths, IconSpec, ItemKind, ShortcutItem, SortMode, StorageIssue,
     SystemShortcutKind, ThemeMode, TileSize,
@@ -33,9 +35,12 @@ use crate::model::{
 use crate::platform::apps::{scan_installed_shortcuts, InstalledAppEntry};
 use crate::platform::shell::{
     app_file_filter, create_group_taskbar_lnk, icon_file_filter, open_folder, pick_file_dialog,
-    pick_folder_dialog,
+    lnk_file_name, open_target, pick_folder_dialog,
 };
 use crate::platform::to_wide_null;
+use crate::update::{
+    UpdateError, UpdateEvent, Updater, Version, CURRENT_VERSION, RELEASES_PAGE, WM_APP_UPDATE,
+};
 
 const QUICK_EMOJIS: &[&str] = &["🚀", "⚡", "📁", "🌐", "💻", "🎮", "🛠️", "📝", "🎵", "📌"];
 const WM_SETFONT: u32 = 0x0030;
@@ -248,17 +253,71 @@ pub fn show_storage_issues(owner: HWND, paths: &DataPaths, strings: &Strings) {
                 format!("{}\n{}", strings.err_load_failed, kept_at.display())
             }
         };
-        let text_w = to_wide_null(&text);
-        let title_w = to_wide_null("ANGRU");
-        unsafe {
-            MessageBoxW(
-                owner,
-                PCWSTR(text_w.as_ptr()),
-                PCWSTR(title_w.as_ptr()),
-                MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND,
-            );
-        }
+        message_box(owner, &text, MB_OK | MB_ICONWARNING);
     }
+}
+
+fn message_box(owner: HWND, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    let text_w = to_wide_null(text);
+    let title_w = to_wide_null("ANGRU");
+    unsafe {
+        MessageBoxW(
+            owner,
+            PCWSTR(text_w.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            style | MB_TOPMOST | MB_SETFOREGROUND,
+        )
+    }
+}
+
+/// Asks before downloading anything. `owner` receives `WM_APP_UPDATE` when it is done.
+pub fn confirm_and_install_update(
+    owner: HWND,
+    updater: &Arc<Updater>,
+    strings: &Strings,
+    version: Version,
+) {
+    let text = format!("{} {version}\n\n{}", strings.update_available, strings.update_confirm);
+    if message_box(owner, &text, MB_YESNO | MB_ICONQUESTION) == IDYES {
+        updater.start_install(owner);
+    }
+}
+
+/// Shows the result of a check or installation the user started.
+pub fn show_update_event(
+    owner: HWND,
+    updater: &Arc<Updater>,
+    strings: &Strings,
+    event: UpdateEvent,
+) {
+    let error = match event {
+        UpdateEvent::Checked(Ok(Some(version))) => {
+            return confirm_and_install_update(owner, updater, strings, version);
+        }
+        UpdateEvent::Checked(Ok(None)) | UpdateEvent::Installed(Ok(None)) => {
+            message_box(owner, &format!("{} (v{CURRENT_VERSION})", strings.update_none), MB_OK);
+            return;
+        }
+        UpdateEvent::Installed(Ok(Some(version))) => {
+            message_box(owner, &format!("{} {version}", strings.update_done), MB_OK);
+            return;
+        }
+        UpdateEvent::Checked(Err(e)) | UpdateEvent::Installed(Err(e)) => e,
+    };
+    let text = match error {
+        UpdateError::Network => strings.err_update_check.to_string(),
+        UpdateError::Verification => strings.err_update_verify.to_string(),
+        UpdateError::Busy => strings.update_installing.to_string(),
+        UpdateError::Install(detail) => format!("{}\n\n{detail}", strings.err_update_install),
+        UpdateError::NoWriteAccess => {
+            let answer = message_box(owner, strings.err_update_access, MB_YESNO | MB_ICONWARNING);
+            if answer == IDYES {
+                open_target(RELEASES_PAGE);
+            }
+            return;
+        }
+    };
+    message_box(owner, &text, MB_OK | MB_ICONWARNING);
 }
 
 // ============================================================
@@ -552,11 +611,11 @@ pub fn show_installed_apps_dialog(owner: HWND, strings: &Strings) -> Vec<PathBuf
 }
 
 unsafe fn populate_apps_listbox(st: &mut AppsDlgState, query: &str) {
-    let norm_q = normalize_for_search(query.trim());
+    let norm_q = fold_for_search(query.trim());
     st.filtered_indices.clear();
     SendMessageW(st.list_box, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
     for (idx, entry) in st.all_apps.iter().enumerate() {
-        if norm_q.is_empty() || normalize_for_search(&entry.name).contains(&norm_q) {
+        if norm_q.is_empty() || fold_for_search(&entry.name).contains(&norm_q) {
             st.filtered_indices.push(idx);
             let w = to_wide_null(&entry.name);
             SendMessageW(st.list_box, LB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
@@ -908,6 +967,8 @@ struct SettingsDlgState {
     chk_desktop_all: HWND,
     chk_start_menu: HWND,
     chk_dynamic_icon: HWND,
+    chk_updates: HWND,
+    updater: Arc<Updater>,
     chk_sys: [HWND; 6],
     groups_combo: HWND,
     groups: Vec<(String, String)>,
@@ -925,6 +986,7 @@ pub fn show_settings_dialog(
     paths: &DataPaths,
     active_group_id: &str,
     strings: &'static Strings,
+    updater: &Arc<Updater>,
 ) -> Option<SettingsResult> {
     unsafe {
         let (dpi, s) = dpi_for_owner(owner);
@@ -934,9 +996,9 @@ pub fn show_settings_dialog(
 
         let ex_style = WS_EX_TOPMOST | WS_EX_DLGMODALFRAME;
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-        let (win_w, win_h) = window_size_for_client(436, 532, style, ex_style, dpi);
+        let (win_w, win_h) = window_size_for_client(436, 546, style, ex_style, dpi);
 
-        let title_w = to_wide_null(strings.settings_title);
+        let title_w = to_wide_null(&format!("{} (v{CURRENT_VERSION})", strings.settings_title));
         let dlg = CreateWindowExW(
             ex_style,
             PCWSTR(class_name.as_ptr()),
@@ -1021,7 +1083,11 @@ pub fn show_settings_dialog(
         let chk_dynamic_icon = ctrl(dlg, hinst, "BUTTON", strings.chk_dynamic_group_icon, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 250, 404, 22, 414, font, s);
         SendMessageW(chk_dynamic_icon, BM_SETCHECK, WPARAM(if config.dynamic_group_icon { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
 
-        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_system_shortcuts, 0, 16, 282, 340, 20, 0, font, s);
+        let chk_updates = ctrl(dlg, hinst, "BUTTON", strings.chk_check_updates, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 276, 294, 22, 415, font, s);
+        SendMessageW(chk_updates, BM_SETCHECK, WPARAM(if config.check_updates { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_check_now, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 314, 274, 106, 26, 443, font, s);
+
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_system_shortcuts, 0, 16, 306, 340, 20, 0, font, s);
         let mut chk_sys = [HWND::default(); 6];
         for (i, kind) in SystemShortcutKind::ALL.iter().enumerate() {
             let col = (i % 2) as i32;
@@ -1034,7 +1100,7 @@ pub fn show_settings_dialog(
                 &lbl,
                 WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
                 22 + col * 200,
-                304 + row * 24,
+                326 + row * 24,
                 195,
                 22,
                 420 + i,
@@ -1055,8 +1121,8 @@ pub fn show_settings_dialog(
         }
 
         // Taskbar Groups section
-        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_groups, 0, 16, 388, 340, 20, 0, font, s);
-        let groups_combo = ctrl(dlg, hinst, "COMBOBOX", "", cb_style, 16, 410, 404, 150, 430, font, s);
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_groups, 0, 16, 406, 340, 20, 0, font, s);
+        let groups_combo = ctrl(dlg, hinst, "COMBOBOX", "", cb_style, 16, 428, 404, 150, 430, font, s);
         let groups = paths.list_groups();
         let mut grp_sel = 0usize;
         for (i, (gid, gname)) in groups.iter().enumerate() {
@@ -1067,12 +1133,12 @@ pub fn show_settings_dialog(
         }
         SendMessageW(groups_combo, CB_SETCURSEL, WPARAM(grp_sel), LPARAM(0));
 
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_new_group, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 16, 444, 128, 28, 440, font, s);
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_create_shortcut, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 150, 444, 134, 28, 441, font, s);
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_open_shortcuts, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 290, 444, 130, 28, 442, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_new_group, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 16, 462, 128, 28, 440, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_create_shortcut, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 150, 462, 134, 28, 441, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_open_shortcuts, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 290, 462, 130, 28, 442, font, s);
 
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_save, WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 248, 490, 82, 28, 1, font, s);
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_cancel, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 338, 490, 82, 28, 2, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_save, WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 248, 506, 82, 28, 1, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_cancel, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 338, 506, 82, 28, 2, font, s);
 
         let mut state = SettingsDlgState {
             lang_combo,
@@ -1084,6 +1150,8 @@ pub fn show_settings_dialog(
             chk_desktop_all,
             chk_start_menu,
             chk_dynamic_icon,
+            chk_updates,
+            updater: Arc::clone(updater),
             chk_sys,
             groups_combo,
             groups,
@@ -1174,7 +1242,7 @@ unsafe extern "system" fn settings_dlg_proc(
                                     false,
                                 )
                                 .map(|(p, _)| p);
-                                let lnk_path = st.paths.shortcuts_dir.join(format!("{gname}.lnk"));
+                                let lnk_path = st.paths.shortcuts_dir.join(lnk_file_name(gname, gid));
                                 if create_group_taskbar_lnk(
                                     &exe_path,
                                     gid,
@@ -1201,6 +1269,9 @@ unsafe extern "system" fn settings_dlg_proc(
                 } else if id == 442 {
                     let _ = std::fs::create_dir_all(&st.paths.shortcuts_dir);
                     open_folder(&st.paths.shortcuts_dir);
+                    return LRESULT(0);
+                } else if id == 443 {
+                    st.updater.start_manual_check(hwnd);
                     return LRESULT(0);
                 } else if id == 1 {
                     let lidx = SendMessageW(st.lang_combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
@@ -1240,6 +1311,9 @@ unsafe extern "system" fn settings_dlg_proc(
                     st.config.dynamic_group_icon =
                         SendMessageW(st.chk_dynamic_icon, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
 
+                    st.config.check_updates =
+                        SendMessageW(st.chk_updates, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
+
                     for (i, kind) in SystemShortcutKind::ALL.iter().enumerate() {
                         let checked = SendMessageW(st.chk_sys[i], BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize
                             == BST_CHECKED;
@@ -1265,6 +1339,15 @@ unsafe extern "system" fn settings_dlg_proc(
                     return LRESULT(0);
                 }
             }
+        }
+        WM_APP_UPDATE => {
+            if !ptr.is_null() {
+                let (updater, strings) = (Arc::clone(&(*ptr).updater), (*ptr).strings);
+                if let Some(event) = updater.take_event() {
+                    show_update_event(hwnd, &updater, strings, event);
+                }
+            }
+            return LRESULT(0);
         }
         WM_CLOSE => {
             let _ = DestroyWindow(hwnd);

@@ -12,6 +12,15 @@ fn main() {
         return;
     }
 
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // Look for linked DLLs in System32 only (LOAD_LIBRARY_SEARCH_SYSTEM32).
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+        // Only the updater needs these, so do not load them at startup.
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:winhttp.dll");
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:bcrypt.dll");
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    }
+
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let manifest_path = manifest_dir.join("assets").join("angru.manifest");

@@ -65,9 +65,9 @@ impl DesktopCache {
         let dirs = known_folders(&[&FOLDERID_Desktop, &FOLDERID_PublicDesktop]);
         let mut sig = compute_dirs_signature(&dirs);
         sig ^= if show_all_files {
-            0x55AA_55AA_55AA_55AA
+            0x55AA_55AA_55AA_55AB
         } else {
-            0x3344_5566_7788_99AA
+            0x3344_5566_7788_99AB
         };
 
         if !force_refresh {
@@ -146,7 +146,7 @@ impl StartMenuCache {
         }
 
         let dirs = known_folders(&[&FOLDERID_Programs, &FOLDERID_CommonPrograms]);
-        let sig = compute_dirs_signature(&dirs) ^ 0x4455_6677_8899_AABB;
+        let sig = compute_dirs_signature(&dirs) ^ 0x4455_6677_8899_AABC;
 
         if !force_refresh {
             if let Some(cached) = read_json::<IndexCacheFile>(cache_file) {

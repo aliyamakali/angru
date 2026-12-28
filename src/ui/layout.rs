@@ -45,6 +45,7 @@ pub enum HitTarget {
     Tile(usize), // index into underlying tab items Vec
     AddTile,
     SystemShortcut(SystemShortcutKind),
+    UpdateNotice,
     GridArea,
     None,
 }
@@ -125,7 +126,12 @@ pub struct Layout {
     // Row 5: slim footer with tooltips + system shortcuts
     pub footer_rect: RectF,
     pub system_btns: Vec<SystemBtnRect>,
+    /// Footer button shown while a newer version is available; zero width otherwise.
+    pub update_btn_rect: RectF,
 }
+
+/// Width of the update button when there is room for the version next to the arrow.
+pub const UPDATE_BTN_WIDE: f32 = 68.0;
 
 pub struct LayoutInput<'a> {
     pub width: f32,
@@ -143,16 +149,49 @@ pub struct LayoutInput<'a> {
     pub flat_indices: &'a [usize],
     pub grouped_sections: Option<&'a [GroupedSection]>,
     pub show_add_tile: bool,
+    pub update_available: bool,
     pub scroll_y: f32,
 }
+
+const PAD: f32 = 6.0;
+const TAB_BAR_H: f32 = 26.0;
+const SEARCH_BAR_H: f32 = 32.0;
+const SUB_BAR_H: f32 = 22.0;
+const FOOTER_H: f32 = 26.0;
+const GRID_TOP: f32 = 4.0;
+const GRID_BOTTOM: f32 = 6.0;
+
+/// Tile width, tile height, column gap and row gap.
+const fn tile_metrics(size: TileSize) -> (f32, f32, f32, f32) {
+    match size {
+        TileSize::Compact => (56.0, 52.0, 2.0, 2.0),
+        TileSize::Normal => (64.0, 58.0, 3.0, 3.0),
+        TileSize::Large => (76.0, 68.0, 4.0, 4.0),
+    }
+}
+
+/// Window size that shows `cols` x `rows` normal tiles without scrolling. The 2 extra units
+/// absorb rounding to whole pixels at 125% and 175% scaling.
+const fn window_size_for_tiles(cols: i32, rows: i32, search_bar: bool) -> (i32, i32) {
+    let (tile_w, tile_h, col_gap, row_gap) = tile_metrics(TileSize::Normal);
+    let bars = TAB_BAR_H + SUB_BAR_H + FOOTER_H + if search_bar { SEARCH_BAR_H } else { 0.0 };
+    let w = PAD * 2.0 + cols as f32 * tile_w + (cols - 1) as f32 * col_gap;
+    let h = bars + GRID_TOP + rows as f32 * tile_h + (rows - 1) as f32 * row_gap + GRID_BOTTOM;
+    (w as i32 + 2, h as i32 + 2)
+}
+
+/// First-launch window size for the user's own tabs: 3 x 2 normal tiles.
+pub const DEFAULT_WINDOW_SIZE: (i32, i32) = window_size_for_tiles(3, 2, false);
+/// Default height on the Desktop and Start Menu tabs: 6 rows of normal tiles and the search bar.
+pub const TALL_WINDOW_HEIGHT: i32 = window_size_for_tiles(3, 6, true).1;
 
 pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
     let w = inp.width.max(185.0);
     let h = inp.height.max(180.0);
-    let pad = 6.0;
+    let pad = PAD;
 
     // 1. Row 1: ultra-compact folder-style tab strip at the very top (26px)
-    let tab_bar_h = 26.0;
+    let tab_bar_h = TAB_BAR_H;
     let tab_bar_rect = RectF::new(0.0, 0.0, w, tab_bar_h);
     let tiny_w = 22.0;
     let tiny_h = 20.0;
@@ -278,7 +317,7 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
     // 2. Row 2: collapsible full-width compact search box (32px when active, 0px when hidden)
     let top_y = tab_bar_h;
     let (top_h, top_bar_rect, search_rect, search_clear_rect) = if inp.show_search_bar {
-        let th = 32.0;
+        let th = SEARCH_BAR_H;
         let ctrl_h = 24.0;
         let ctrl_y = top_y + (th - ctrl_h) * 0.5;
         let sr = RectF::new(pad, ctrl_y, (w - pad * 2.0).max(80.0), ctrl_h);
@@ -294,7 +333,7 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
 
     // 3. Row 3: mini content sub-bar (22px) with search toggle + '+' add + tiny sort icons + grid/list toggle
     let sub_y = top_y + top_h;
-    let sub_h = 22.0;
+    let sub_h = SUB_BAR_H;
     let sub_bar_rect = RectF::new(0.0, sub_y, w, sub_h);
     let mini_w = 19.0;
     let mini_h = 18.0;
@@ -333,7 +372,7 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
     let search_toggle_rect = RectF::new(add_btn_rect.x - mini_gap - mini_w, mini_y, mini_w, mini_h);
 
     // 4. Row 5: ultra-slim footer (26px)
-    let footer_h = 26.0;
+    let footer_h = FOOTER_H;
     let footer_rect = RectF::new(0.0, h - footer_h, w, footer_h);
     let mut system_btns = Vec::new();
     let sys_size = 22.0;
@@ -351,6 +390,13 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
         sx -= sys_gap;
     }
     system_btns.reverse();
+    let update_btn_rect = if inp.update_available {
+        let free = system_btns.first().map_or(w - pad, |b| b.rect.x) - pad;
+        let btn_w = if free >= UPDATE_BTN_WIDE + 4.0 { UPDATE_BTN_WIDE } else { sys_size };
+        RectF::new(pad, footer_rect.y + 2.0, btn_w, sys_size)
+    } else {
+        RectF::default()
+    };
 
     // 5. Row 4: tightly packed scrollable viewport
     let grid_y = sub_y + sub_h;
@@ -360,15 +406,11 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
     let mut raw_tiles: Vec<TileRect> = Vec::new();
     let mut raw_headers: Vec<SectionHeaderRect> = Vec::new();
     let mut raw_add_tile: Option<RectF> = None;
-    let mut cur_y = 4.0;
+    let mut cur_y = GRID_TOP;
 
     match inp.view_mode {
         ViewMode::Grid => {
-            let (tile_w, tile_h, col_gap, row_gap) = match inp.tile_size {
-                TileSize::Compact => (56.0, 52.0, 2.0, 2.0),
-                TileSize::Normal => (64.0, 58.0, 3.0, 3.0),
-                TileSize::Large => (76.0, 68.0, 4.0, 4.0),
-            };
+            let (tile_w, tile_h, col_gap, row_gap) = tile_metrics(inp.tile_size);
             let inner_w = (w - pad * 2.0).max(tile_w);
             let cols = (((inner_w + col_gap) / (tile_w + col_gap)).floor() as usize).max(1);
             let used_row_w = cols as f32 * tile_w + (cols.saturating_sub(1)) as f32 * col_gap;
@@ -438,7 +480,7 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
                 let total = inp.flat_indices.len();
                 if total > 0 {
                     let rows = (total + cols - 1) / cols;
-                    cur_y += rows as f32 * tile_h + rows.saturating_sub(1) as f32 * row_gap + 6.0;
+                    cur_y += rows as f32 * tile_h + rows.saturating_sub(1) as f32 * row_gap + GRID_BOTTOM;
                 }
             }
         }
@@ -538,6 +580,7 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
         scroll_y,
         footer_rect,
         system_btns,
+        update_btn_rect,
     }
 }
 
@@ -582,6 +625,9 @@ impl Layout {
                 return HitTarget::SortModeBtn(sb.mode);
             }
         }
+        if self.update_btn_rect.w > 0.0 && self.update_btn_rect.contains(px, py) {
+            return HitTarget::UpdateNotice;
+        }
         for btn in &self.system_btns {
             if btn.rect.contains(px, py) {
                 return HitTarget::SystemShortcut(btn.kind);
@@ -603,19 +649,162 @@ impl Layout {
         HitTarget::None
     }
 
+    /// Position in `tiles` of the closest tile in the next row down or up, whatever the number of
+    /// columns; `pos` itself when there is no such row.
+    pub fn tile_in_next_row(&self, pos: usize, down: bool) -> usize {
+        let Some(cur) = self.tiles.get(pos).map(|t| t.rect) else {
+            return pos;
+        };
+        let distance = |r: &RectF| if down { r.y - cur.y } else { cur.y - r.y };
+        self.tiles
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| distance(&t.rect) > 0.5)
+            .min_by(|(_, a), (_, b)| {
+                let key = |r: &RectF| (distance(r).round() as i32, (r.x - cur.x).abs() as i32);
+                key(&a.rect).cmp(&key(&b.rect))
+            })
+            .map_or(pos, |(i, _)| i)
+    }
+
+    /// Scroll position that brings the tile at `pos` fully into view.
+    pub fn scroll_to_show(&self, pos: usize) -> f32 {
+        let Some(rect) = self.tiles.get(pos).map(|t| t.rect) else {
+            return self.scroll_y;
+        };
+        let above = self.grid_viewport.y - rect.y;
+        let below = rect.bottom() - self.grid_viewport.bottom();
+        if above > 0.0 {
+            self.scroll_y - above - GRID_TOP
+        } else if below > 0.0 {
+            self.scroll_y + below + GRID_BOTTOM
+        } else {
+            self.scroll_y
+        }
+        .clamp(0.0, self.max_scroll())
+    }
+
     pub fn max_scroll(&self) -> f32 {
         (self.content_height - self.grid_viewport.h).max(0.0)
     }
 }
 
 fn estimate_pill_width(text: &str, pad_x: f32, min_w: f32, max_w: f32) -> f32 {
-    let chars = text.chars().count() as f32;
-    (chars * 5.6 + pad_x).clamp(min_w, max_w)
+    let text_w: f32 = text
+        .chars()
+        .map(|c| match c {
+            '\u{FE0F}' | '\u{200D}' => 0.0,
+            // Emoji and East Asian characters are about as wide as they are tall.
+            '\u{2190}'.. => 14.0,
+            _ => 6.4,
+        })
+        .sum();
+    (text_w + pad_x).clamp(min_w, max_w)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn user_tab(size: (f32, f32), count: usize, view_mode: ViewMode) -> Layout {
+        let tabs = vec!["Genel".to_string()];
+        let ordered = [TabSlot::User(0), TabSlot::Desktop, TabSlot::StartMenu];
+        let indices: Vec<usize> = (0..count).collect();
+        compute_layout(&LayoutInput {
+            width: size.0,
+            height: size.1,
+            show_search_bar: false,
+            has_search_text: false,
+            tile_size: TileSize::Normal,
+            view_mode,
+            tab_labels: &tabs,
+            ordered_tabs: &ordered,
+            active_tab_slot: TabSlot::User(0),
+            desktop_tab_label: "Masaüstü",
+            start_menu_tab_label: "Başlat",
+            enabled_system_shortcuts: &SystemShortcutKind::ALL[..4],
+            flat_indices: &indices,
+            grouped_sections: None,
+            show_add_tile: true,
+            update_available: true,
+            scroll_y: 0.0,
+        })
+    }
+
+    #[test]
+    fn default_window_shows_three_by_two_tiles_at_every_scaling() {
+        for percent in [100, 125, 150, 175, 200, 225, 250, 300] {
+            let scale = percent as f32 / 100.0;
+            // The window has whole pixels, as in `flyout_rect`.
+            let logical = |v: i32| (v as f32 * scale).round() / scale;
+            let size = (logical(DEFAULT_WINDOW_SIZE.0), logical(DEFAULT_WINDOW_SIZE.1));
+            let lay = user_tab(size, 6, ViewMode::Grid);
+            assert_eq!(lay.tiles[2].rect.y, lay.tiles[0].rect.y, "{percent}%");
+            assert_eq!(lay.tiles[3].rect.x, lay.tiles[0].rect.x, "{percent}%");
+            assert_eq!(lay.max_scroll(), 0.0, "{percent}%");
+            assert!(lay.tiles[5].rect.bottom() <= lay.footer_rect.y);
+            // Tabs, toolbar, footer and update button all fit.
+            assert_eq!(lay.tabs.len(), 4);
+            assert!(lay.tabs[3].rect.right() <= lay.pin_btn_rect.x);
+            assert!(lay.search_toggle_rect.x >= PAD);
+            assert_eq!(lay.system_btns.len(), 4);
+            assert!(lay.update_btn_rect.right() < lay.system_btns[0].rect.x);
+        }
+    }
+
+    #[test]
+    fn arrow_keys_follow_the_real_columns() {
+        let grid = user_tab((212.0, 206.0), 8, ViewMode::Grid);
+        assert_eq!(grid.tile_in_next_row(1, true), 4);
+        assert_eq!(grid.tile_in_next_row(4, false), 1);
+        assert_eq!(grid.tile_in_next_row(5, true), 7, "last row is shorter");
+        assert_eq!(grid.tile_in_next_row(7, true), 7);
+        assert_eq!(grid.tile_in_next_row(1, false), 1);
+        let wide = user_tab((400.0, 206.0), 12, ViewMode::Grid);
+        assert_eq!(wide.tile_in_next_row(0, true), 5);
+        let list = user_tab((212.0, 206.0), 8, ViewMode::List);
+        assert_eq!(list.tile_in_next_row(3, true), 4);
+
+        assert_eq!(grid.scroll_to_show(0), 0.0);
+        assert_eq!(grid.scroll_to_show(7), grid.max_scroll());
+        assert!(grid.max_scroll() > 0.0);
+    }
+
+    #[test]
+    fn update_button_fits_beside_the_system_shortcuts() {
+        let tabs = vec!["Genel".to_string()];
+        let ordered = [TabSlot::User(0)];
+        let layout = |width: f32, update_available: bool| {
+            compute_layout(&LayoutInput {
+                width,
+                height: 300.0,
+                show_search_bar: false,
+                has_search_text: false,
+                tile_size: TileSize::Normal,
+                view_mode: ViewMode::Grid,
+                tab_labels: &tabs,
+                ordered_tabs: &ordered,
+                active_tab_slot: TabSlot::User(0),
+                desktop_tab_label: "",
+                start_menu_tab_label: "",
+                enabled_system_shortcuts: &SystemShortcutKind::ALL,
+                flat_indices: &[],
+                grouped_sections: None,
+                show_add_tile: true,
+                update_available,
+                scroll_y: 0.0,
+            })
+        };
+        for (width, btn_w) in [(185.0, 22.0), (390.0, UPDATE_BTN_WIDE)] {
+            let lay = layout(width, true);
+            let btn = lay.update_btn_rect;
+            assert_eq!(btn.w, btn_w);
+            assert!(btn.right() < lay.system_btns[0].rect.x);
+            assert_eq!(lay.hit_test(btn.x + 5.0, btn.y + 5.0), HitTarget::UpdateNotice);
+        }
+        let none = layout(390.0, false);
+        assert_eq!(none.hit_test(10.0, none.footer_rect.y + 6.0), HitTarget::None);
+    }
 
     #[test]
     fn compact_top_tab_layout_and_list_view() {
@@ -645,6 +834,7 @@ mod tests {
             flat_indices: &indices,
             grouped_sections: None,
             show_add_tile: true,
+            update_available: false,
             scroll_y: 9999.0,
         });
 
@@ -703,6 +893,7 @@ mod tests {
             flat_indices: &indices,
             grouped_sections: None,
             show_add_tile: true,
+            update_available: false,
             scroll_y: 0.0,
         });
         assert!(list.tiles[0].rect.w > 300.0);
@@ -743,6 +934,7 @@ mod tests {
             flat_indices: &indices,
             grouped_sections: None,
             show_add_tile: true,
+            update_available: false,
             scroll_y: 0.0,
         });
 
@@ -788,6 +980,7 @@ mod tests {
             flat_indices: &indices,
             grouped_sections: None,
             show_add_tile: true,
+            update_available: false,
             scroll_y: 0.0,
         });
         let ultra_tabs: Vec<&TabRect> = ultra

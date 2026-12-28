@@ -28,7 +28,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use crate::i18n::Strings;
 use crate::icons::IconCache;
 use crate::model::{IconSpec, ItemKind, ShortcutItem, SortMode, TileSize, ViewMode};
-use crate::ui::layout::{HitTarget, Layout, RectF, TabDisplayMode, TabSlot};
+use crate::ui::layout::{HitTarget, Layout, RectF, TabDisplayMode, TabSlot, UPDATE_BTN_WIDE};
 use crate::ui::theme::{select_palette, Palette};
 
 pub struct DrawContext<'a> {
@@ -51,6 +51,8 @@ pub struct DrawContext<'a> {
     pub dragging_tab: Option<TabSlot>,
     pub drop_target_tab: Option<TabSlot>,
     pub status_hint: Option<&'a str>,
+    /// Version shown on the footer's update button.
+    pub update_label: Option<&'a str>,
     pub strings: &'a Strings,
 }
 
@@ -905,7 +907,15 @@ impl Renderer {
         draw_hline(rt, brush, 0.0, lay.width, lay.footer_rect.y, p.divider);
         fill_rect(rt, brush, lay.footer_rect, p.top_bar_bg);
 
-        let status_left = 10.0;
+        let upd = lay.update_btn_rect;
+        if let Some(label) = ctx.update_label.filter(|_| upd.w > 0.0) {
+            let hovered = *ctx.hovered == HitTarget::UpdateNotice;
+            fill_round_rect(rt, brush, upd, 5.0, if hovered { p.pill_hover } else { p.pill_bg });
+            let text = if upd.w >= UPDATE_BTN_WIDE { label } else { "↑" };
+            draw_text(rt, brush, text, &self.fmt_mini, upd, p.accent, true);
+        }
+
+        let status_left = if upd.w > 0.0 { upd.right() + 6.0 } else { 10.0 };
         let status_right = lay
             .system_btns
             .first()

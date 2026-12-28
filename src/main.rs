@@ -6,6 +6,7 @@ mod icons;
 mod model;
 mod platform;
 mod ui;
+mod update;
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -43,6 +44,7 @@ fn parse_args() -> (String, Option<PathBuf>, bool) {
 
 fn main() {
     let start_instant = Instant::now();
+    platform::restrict_dll_search();
     let (group_id, data_dir, bench_mode) = parse_args();
 
     if bench_mode {
@@ -69,5 +71,6 @@ fn main() {
         bench_mode,
         start_instant,
     });
+    update::cancel_before_exit();
     std::process::exit(code);
 }

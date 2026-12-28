@@ -9,6 +9,7 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
+use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows::Win32::System::Registry::{
     RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
 };
@@ -114,6 +115,16 @@ pub fn launch_item(item: &ShortcutItem) {
     }
 }
 
+/// Full path, so an `explorer.exe` planted in the current folder is never started instead.
+fn explorer_path() -> String {
+    let mut buf = [0u16; MAX_PATH as usize];
+    let len = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
+    if len == 0 || len >= buf.len() {
+        return r"C:\Windows\explorer.exe".to_string();
+    }
+    format!(r"{}\explorer.exe", String::from_utf16_lossy(&buf[..len]))
+}
+
 pub fn launch_system_shortcut(kind: SystemShortcutKind) {
     let uri = match kind {
         SystemShortcutKind::ThisPc => "shell:MyComputerFolder",
@@ -123,7 +134,7 @@ pub fn launch_system_shortcut(kind: SystemShortcutKind) {
         SystemShortcutKind::Downloads => "shell:Downloads",
         SystemShortcutKind::ControlPanel => "shell:ControlPanelFolder",
     };
-    let explorer = to_wide_null("explorer.exe");
+    let explorer = to_wide_null(&explorer_path());
     let param = to_wide_null(uri);
     unsafe {
         ShellExecuteW(
@@ -138,8 +149,13 @@ pub fn launch_system_shortcut(kind: SystemShortcutKind) {
 }
 
 pub fn open_folder(path: &Path) {
+    open_target(&path.to_string_lossy());
+}
+
+/// Opens a folder or web page with its default program.
+pub fn open_target(target: &str) {
     let open_w = to_wide_null("open");
-    let target_w = to_wide_null(&path.to_string_lossy());
+    let target_w = to_wide_null(target);
     unsafe {
         ShellExecuteW(
             None,
@@ -154,7 +170,7 @@ pub fn open_folder(path: &Path) {
 
 pub fn open_file_location(path: &str) {
     let p = Path::new(path);
-    let explorer = to_wide_null("explorer.exe");
+    let explorer = to_wide_null(&explorer_path());
     let param = if p.exists() && p.is_file() {
         to_wide_null(&format!("/select,\"{path}\""))
     } else if p.exists() && p.is_dir() {
@@ -252,7 +268,15 @@ pub fn resolve_dropped_path(path: &Path, links_dir: Option<&Path>) -> ShortcutIt
     if ext == "url" {
         let text = fs::read_to_string(path).unwrap_or_default();
         let (parsed_url, parsed_icon, parsed_idx) = parse_url_file_contents(&text);
-        let effective_target = parsed_url.unwrap_or(path_str);
+        let id = generate_id();
+        let is_web = parsed_url.as_deref().is_some_and(|u| {
+            let u = u.to_ascii_lowercase();
+            u.starts_with("https://") || u.starts_with("http://")
+        });
+        let effective_target = match parsed_url {
+            Some(url) if is_web || !is_marked_as_downloaded(path) => url,
+            _ => keep_shortcut_file(path, &id, "url", links_dir),
+        };
         let icon = parsed_icon
             .map(|ic| expand_env_vars(&ic))
             .filter(|ic| !is_remote_path(ic) && Path::new(ic).exists())
@@ -266,7 +290,7 @@ pub fn resolve_dropped_path(path: &Path, links_dir: Option<&Path>) -> ShortcutIt
             })
             .unwrap_or(IconSpec::Auto);
         return ShortcutItem {
-            id: generate_id(),
+            id,
             name: display_name,
             target: effective_target,
             kind: ItemKind::Url,
@@ -283,21 +307,16 @@ pub fn resolve_dropped_path(path: &Path, links_dir: Option<&Path>) -> ShortcutIt
             let id = generate_id();
             // Checking a network target would sign in to whatever server the shortcut names.
             // Such shortcuts are kept as `.lnk` and only resolved when the user launches them.
-            let target_exists =
-                !target.is_empty() && !is_remote_path(&target) && Path::new(&target).exists();
+            // Downloaded shortcuts stay `.lnk` files too, so Windows still warns before running them.
+            let use_target = !target.is_empty()
+                && !is_remote_path(&target)
+                && Path::new(&target).exists()
+                && !is_marked_as_downloaded(path);
 
-            let effective_target = if target_exists {
+            let effective_target = if use_target {
                 target.clone()
-            } else if let Some(dir) = links_dir {
-                let _ = fs::create_dir_all(dir);
-                let backup = dir.join(format!("{id}.lnk"));
-                if fs::copy(path, &backup).is_ok() {
-                    backup.to_string_lossy().to_string()
-                } else {
-                    path_str.clone()
-                }
             } else {
-                path_str.clone()
+                keep_shortcut_file(path, &id, "lnk", links_dir)
             };
 
             let kind = if Path::new(&effective_target).is_dir() {
@@ -321,8 +340,8 @@ pub fn resolve_dropped_path(path: &Path, links_dir: Option<&Path>) -> ShortcutIt
                 id,
                 name: display_name,
                 target: effective_target,
-                arguments: if target_exists { args } else { String::new() },
-                working_dir: if target_exists { work_dir } else { String::new() },
+                arguments: if use_target { args } else { String::new() },
+                working_dir: if use_target { work_dir } else { String::new() },
                 kind,
                 icon,
                 ..Default::default()
@@ -337,6 +356,61 @@ pub fn resolve_dropped_path(path: &Path, links_dir: Option<&Path>) -> ShortcutIt
         kind: ItemKind::App,
         icon: IconSpec::Auto,
         ..Default::default()
+    }
+}
+
+/// Whether Windows recorded that this file came from the internet or a restricted zone.
+fn is_marked_as_downloaded(path: &Path) -> bool {
+    let mut stream = path.as_os_str().to_os_string();
+    stream.push(":Zone.Identifier");
+    let Ok(bytes) = fs::read(stream) else {
+        return false;
+    };
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("ZoneId="))
+        .any(|zone| zone.trim().parse::<u32>().is_ok_and(|z| z >= 3))
+}
+
+/// Copies a shortcut file into `links_dir` and returns the path to launch. The copy keeps the
+/// downloaded mark; where the drive cannot store it, the original file is used.
+fn keep_shortcut_file(path: &Path, id: &str, ext: &str, links_dir: Option<&Path>) -> String {
+    if let Some(dir) = links_dir {
+        let _ = fs::create_dir_all(dir);
+        let copy = dir.join(format!("{id}.{ext}"));
+        if fs::copy(path, &copy).is_ok() {
+            if is_marked_as_downloaded(path) == is_marked_as_downloaded(&copy) {
+                return copy.to_string_lossy().to_string();
+            }
+            let _ = fs::remove_file(&copy);
+        }
+    }
+    path.to_string_lossy().to_string()
+}
+
+/// File name for a group's shortcut. Characters that Windows does not allow, or that would lead
+/// to another folder or stream, are replaced; the unique group id then keeps the names apart.
+pub fn lnk_file_name(group_name: &str, group_id: &str) -> String {
+    let clean: String = group_name
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .take(80)
+        .collect();
+    let clean = clean.trim_start().trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    let base = clean.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        base.strip_prefix(prefix)
+            .is_some_and(|n| n.chars().count() == 1 && n != "0")
+    };
+    let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || numbered("COM")
+        || numbered("LPT");
+    if clean == group_name && !clean.is_empty() && !reserved {
+        format!("{clean}.lnk")
+    } else if reserved {
+        format!("_{clean} ({group_id}).lnk")
+    } else {
+        format!("{clean} ({group_id}).lnk").trim_start().to_string()
     }
 }
 
@@ -718,6 +792,65 @@ mod tests {
         assert_eq!(local.icon, IconSpec::CustomFile(exe.to_string()));
         assert!(crate::icons::extract_shell_icon_bgra(&local_lnk.to_string_lossy(), 32).is_some());
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn downloaded_shortcuts_keep_the_windows_warning() {
+        let _com = crate::platform::ComGuard::init();
+        let dir = temp_dir("motw");
+        let links = dir.join("links");
+        let mark = |p: &Path, zone: u32| {
+            fs::write(format!("{}:Zone.Identifier", p.display()), format!("[ZoneTransfer]\r\nZoneId={zone}\r\n"))
+                .expect("mark");
+        };
+        let exe = r"C:\Windows\System32\notepad.exe";
+        let lnk = dir.join("a.lnk");
+        unsafe { write_lnk(&lnk, exe, exe) };
+        mark(&lnk, 1);
+        assert!(resolve_dropped_path(&lnk, Some(&links)).target.eq_ignore_ascii_case(exe));
+
+        mark(&lnk, 3);
+        let item = resolve_dropped_path(&lnk, Some(&links));
+        assert!(Path::new(&item.target).starts_with(&links) && item.target.ends_with(".lnk"));
+        assert!(is_marked_as_downloaded(Path::new(&item.target)));
+        assert_eq!(item.arguments, "");
+        assert_eq!(resolve_dropped_path(&lnk, None).target, lnk.to_string_lossy());
+
+        let url = dir.join("b.url");
+        for (address, kept) in [("file:///C:/x/evil.exe", true), ("HTTPS://example.com/", false)] {
+            fs::write(&url, format!("[InternetShortcut]\r\nURL={address}\r\n")).expect("write");
+            assert_eq!(resolve_dropped_path(&url, Some(&links)).target, address);
+            mark(&url, 3);
+            let item = resolve_dropped_path(&url, Some(&links));
+            assert_eq!(item.target != address, kept, "{address}");
+            assert_eq!(is_marked_as_downloaded(Path::new(&item.target)), kept);
+            let _ = fs::remove_file(&url);
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn group_names_become_safe_file_names() {
+        for (name, expected) in [
+            ("İş", "İş.lnk"),
+            ("v1.2", "v1.2.lnk"),
+            (r"..\..\x", ".._.._x (g1).lnk"),
+            ("C:/x?", "C__x_ (g1).lnk"),
+            ("a:b", "a_b (g1).lnk"),
+            ("dots. .", "dots (g1).lnk"),
+            ("", "(g1).lnk"),
+            ("con", "_con (g1).lnk"),
+            ("COM1.txt", "_COM1.txt (g1).lnk"),
+        ] {
+            assert_eq!(lnk_file_name(name, "g1"), expected, "{name}");
+        }
+        assert!(lnk_file_name(&"x".repeat(400), "g1").len() < 120);
+    }
+
+    #[test]
+    fn explorer_is_started_by_full_path() {
+        let path = explorer_path();
+        assert!(Path::new(&path).is_absolute() && Path::new(&path).is_file(), "{path}");
     }
 
     #[test]
