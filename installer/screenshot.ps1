@@ -35,8 +35,8 @@ public static class Wizard {
 }
 '@
 $labels = @{
-  en = @{ Accept = '^I accept'; Next = '^(Next >|Install)$'; Finish = '^Finish$' }
-  tr = @{ Accept = 'kabul ediyorum'; Next = '^(Sonraki >|Kur)$'; Finish = '^Bitti$' }
+  en = @{ Accept = '^I accept'; Next = '^(Next|Install)'; Finish = '^Finish' }
+  tr = @{ Accept = 'kabul ediyorum'; Next = '^(Sonraki|Kur)'; Finish = '^Bitti' }
 }[$Language]
 Start-Process $Setup "/LANG=$Language /DIR=`"$Dir`" /NORESTART"
 $window = [IntPtr]::Zero
