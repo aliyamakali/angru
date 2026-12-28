@@ -56,6 +56,8 @@ Pencerede üç bölüm olabilir: kendi gruplarınız, Masaüstü sekmesi ve Baş
 
 Kendi sekmelerinizi tek tek de gizleyebilirsiniz. Tarayıcılardaki gibi **sekmeye fare tekerleğiyle tıklayın** ya da sağ tıklayıp **Bu Sekmeyi Gizle**’yi seçin. angru önce onay ister. Geri getirmek için sekmeyi Ayarlar’dan yeniden açın.
 
+**Ad değiştirme, gizleme ve silme**, sekmelerinizin sağ tık menüsünde bir aradadır. Ayarlar’da da seçili sekmenin adını değiştirebilir ya da sekmeyi silebilirsiniz; Kaydet’e basana kadar hiçbir şey değişmez. Açık sekmeye çift tıklamak ya da F2 de adını değiştirir. Sık kullanılan emojilerin olduğu küçük bir pencere, sekmeleri ve kısayolları işaretlemenize yardım eder. Kendi sekmelerinizin sonuncusu gizlenebilir ama silinemez.
+
 **Gizlemek hiçbir şeyi silmez.** Sekmeler, kısayollar, sıralama ve ayarlar aynen geri gelir. En az bir sekme her zaman görünür kalır. Tek sekme kalınca sekme satırı kalkar ve pencere biraz daha küçülür.
 
 <img src="docs/img/tr-settings.webp" width="820" alt="angru Ayarlar penceresi. Sağda, “Bu grupta görünen bölümler” altında İş ve Medya sekmeleriyle gruplarım, Masaüstü sekmesi ve Başlat Menüsü sekmesi için açma kapama kutuları var.">
@@ -139,7 +141,8 @@ Evet. MIT lisanslı açık kaynak bir programdır.
 
 ## Klavye ve fare
 
-- **Sekmeye fare tekerleğiyle tıklamak:** Kısa bir onaydan sonra sekmeyi gizler
+- **Sekmeye fare tekerleğiyle tıklamak:** Kısa bir onaydan sonra sekmeyi gizler ya da siler
+- **Açık sekmeye çift tıklamak, F2:** Sekmenin adını değiştirir
 - **Yazmak:** Arama kutusu açıksa arar
 - **Ctrl+F:** Arama kutusunu gösterir ya da gizler
 - **Ok tuşları, Enter:** Gezinir ve açar

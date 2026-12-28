@@ -37,6 +37,12 @@ Standard PNG/ICO decoding adds unnecessary CPU and crate bloat. Instead, `angru`
 - `ordered_tab_ids` returns the visible tabs. Only a visible tab is ever opened, so hidden sections are not scanned. At least one tab stays visible.
 - With one visible tab there is no tab row, and pin and settings move to the toolbar. Window sizes are saved as if the row was there (`height_with_tab_row`).
 - Adding something while no own tab is visible asks first. The taskbar icon uses visible own tabs only.
+- Settings edits copies of the groups. On Save, `apply_tab_edits` takes over names, emoji, hidden and deleted tabs, so shortcuts and usage counts of the open group are kept. Cancel drops the copies.
+- The question after a middle click is a Windows task dialog with Hide, Delete and Cancel in the language of angru.
+
+## Emoji Window
+- `src/ui/emoji.rs` draws 96 emoji with `Segoe UI Emoji` on a Direct2D DC target. Nothing is loaded before it opens, and moving the selection redraws two cells only.
+- For all other emoji it points to the Windows panel (Win + .), which types into the emoji field.
 
 ## Lazy Desktop Tab
 - Never scanned during startup when another tab is active.

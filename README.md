@@ -56,6 +56,8 @@ A window can have three sections: your own groups, the Desktop tab and the Start
 
 You can also hide your own tabs one by one. **Click a tab with the mouse wheel**, as in a browser, or right-click it and choose **Hide This Tab**. angru asks first. To bring a tab back, turn it on again in Settings.
 
+**Rename, hide and delete** are together in the right-click menu of each of your tabs. In Settings you can also rename or delete the selected tab; nothing changes until you press Save. A double click on the open tab or F2 renames it. A small window with common emoji helps you mark tabs and shortcuts. The last of your own tabs can be hidden but not deleted.
+
 **Hiding deletes nothing.** Tabs, shortcuts, order and settings come back as they were. At least one tab always stays visible. With a single tab, the tab row disappears and the window gets a little smaller.
 
 <img src="docs/img/en-settings.webp" width="820" alt="angru Settings. On the right, under “Sections shown in this group”, there are switches for my groups with the tabs Work and Media, the Desktop tab and the Start Menu tab.">
@@ -139,7 +141,8 @@ Yes. It is open source under the MIT license.
 
 ## Keyboard and mouse
 
-- **Middle click on a tab:** Hide the tab, after a short question
+- **Middle click on a tab:** Hide or delete the tab, after a short question
+- **Double click on the open tab, F2:** Rename the tab
 - **Type:** Search, when the search box is shown
 - **Ctrl+F:** Show or hide the search box
 - **Arrow keys, Enter:** Move and start
