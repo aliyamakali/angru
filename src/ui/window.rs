@@ -315,6 +315,8 @@ impl AppState {
                 }
             }
             self.sync_group_icon_and_taskbar(false);
+            // A click may arrive before the next frame.
+            self.recompute_layout();
         }
         self.modal_open = false;
         unsafe {

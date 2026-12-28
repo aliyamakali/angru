@@ -1195,7 +1195,7 @@ pub fn show_settings_dialog(
         let chk_desktop_all = ctrl(dlg, hinst, "BUTTON", strings.chk_desktop_show_all, check, 462, 278, 382, 22, 413, font, s);
         set_checked(chk_desktop_all, config.desktop_show_all_files);
         let chk_start_menu = ctrl(dlg, hinst, "BUTTON", strings.chk_show_start_menu_tab, check, 444, 302, 400, 22, 412, font, s);
-        let note = ctrl(dlg, hinst, "STATIC", strings.sections_note, 0, 444, 328, 400, 44, 0, font, s);
+        let note = ctrl(dlg, hinst, "STATIC", strings.sections_note, 0, 444, 328, 400, 44, 418, font, s);
 
         let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_save, WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 672, 378, 82, 28, 1, font, s);
         let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_cancel, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 762, 378, 82, 28, 2, font, s);
