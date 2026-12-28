@@ -11,21 +11,21 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE,
-    TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RBUTTON, VK_RETURN,
+    TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F2, VK_LEFT, VK_RBUTTON, VK_RETURN,
     VK_RIGHT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
+    AppendMenuW, CS_DBLCLKS, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
     DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetMessageW, GetWindowLongPtrW,
     GetWindowRect, IsWindow, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW,
     SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-    TrackPopupMenuEx, TranslateMessage, GWLP_USERDATA, HICON, HTBOTTOM, HTBOTTOMLEFT,
+    TrackPopupMenuEx, TranslateMessage, GWLP_USERDATA, HICON, HMENU, HTBOTTOM, HTBOTTOMLEFT,
     HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, ICON_BIG,
-    ICON_SMALL, IDC_ARROW, IDC_HAND, IDC_IBEAM, MF_SEPARATOR, MF_STRING, MINMAXINFO, MSG,
+    ICON_SMALL, IDC_ARROW, IDC_HAND, IDC_IBEAM, MF_GRAYED, MF_SEPARATOR, MF_STRING, MINMAXINFO, MSG,
     SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     WA_INACTIVE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DROPFILES,
-    WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
     WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SETICON, WM_SIZE,
     WNDCLASSW, WS_EX_TOPMOST, WS_POPUP,
 };
@@ -54,8 +54,8 @@ use crate::platform::shell::{
 };
 use crate::platform::{dpi_scale, to_wide_null, window_title_for_group, WINDOW_CLASS_NAME};
 use crate::ui::dialogs::{
-    ask_show_own_tabs, confirm_and_install_update, confirm_tab_delete, confirm_tab_hide,
-    explain_last_tab, show_edit_item_dialog, show_input_dialog,
+    ask_close_tab, ask_show_own_tabs, confirm_and_install_update, confirm_tab_delete, explain_last_tab,
+    CloseChoice, DeleteButton, show_edit_item_dialog, show_input_dialog,
     show_installed_apps_dialog, show_settings_dialog, show_storage_issues, show_update_event,
 };
 use crate::ui::layout::{
@@ -73,6 +73,12 @@ const WM_APP_OPEN_SETTINGS: u32 = 0x8001;
 const WM_APP_OPEN_ADD_MENU: u32 = 0x8002;
 const WM_APP_NEW_TAB: u32 = 0x8004;
 const WM_APP_INSTALL_UPDATE: u32 = 0x8006;
+const WM_APP_RENAME_TAB: u32 = 0x8007;
+
+// Menu entries for one of the user's own tabs.
+const MENU_RENAME: usize = 50;
+const MENU_HIDE: usize = 51;
+const MENU_DELETE: usize = 52;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActiveTab {
@@ -170,6 +176,8 @@ struct AppState {
     tab_drag: Option<TabDragState>,
     /// The tab the mouse wheel was pressed on.
     middle_press: Option<TabSlot>,
+    /// The tab the left button was last pressed on, to recognize a double click.
+    last_tab_press: Option<TabSlot>,
     layout: Layout,
     filtered_indices: Vec<usize>,
     grouped_sections: Vec<GroupedSection>,
@@ -289,8 +297,9 @@ impl AppState {
         self.selected_pos = None;
     }
 
-    /// Hides a tab after asking. Its shortcuts are kept.
-    fn close_tab(&mut self, tab: ActiveTab) {
+    /// Hides a tab after asking. Its shortcuts are kept. `offer_delete` adds a Delete button for
+    /// the user's own tabs, which asks again.
+    fn close_tab(&mut self, tab: ActiveTab, offer_delete: bool) {
         let Some(id) = self.active_tab_id_str(tab) else {
             return;
         };
@@ -301,10 +310,21 @@ impl AppState {
         };
         let before = self.group.ordered_tab_ids(self.group.visible_sections(&self.config));
         let mut group = self.group.clone();
+        let delete = match tab {
+            ActiveTab::User(_) if offer_delete && self.group.tabs.len() > 1 => DeleteButton::Enabled,
+            ActiveTab::User(_) if offer_delete => DeleteButton::Disabled,
+            _ => DeleteButton::None,
+        };
         self.modal_open = true;
-        if !group.hide_tab(&id, &self.config) {
+        let choice = if group.hide_tab(&id, &self.config) {
+            ask_close_tab(self.hwnd, self.strings, &name, delete)
+        } else {
             explain_last_tab(self.hwnd, self.strings);
-        } else if confirm_tab_hide(self.hwnd, self.strings, &name) {
+            CloseChoice::Cancel
+        };
+        if let (CloseChoice::Delete, ActiveTab::User(i)) = (choice, tab) {
+            self.delete_tab(i);
+        } else if choice == CloseChoice::Hide {
             self.group = group;
             let next = GroupData::neighbor_tab_id(&before, &id).and_then(|n| tab_by_id(&self.group, &n));
             match next.filter(|_| tab == self.active_tab) {
@@ -343,7 +363,7 @@ impl AppState {
             return;
         };
         let id = tab.id.clone();
-        if !confirm_tab_delete(self.hwnd, self.strings, &tab.name, tab.items.len()) {
+        if !confirm_tab_delete(self.hwnd, self.strings, &tab.name, tab.items.len(), false) {
             return;
         }
         let before = self.group.ordered_tab_ids(self.group.visible_sections(&self.config));
@@ -363,6 +383,29 @@ impl AppState {
         self.tab_search_queries.remove(&id);
         self.set_active_tab_and_save(next);
         self.sync_group_icon_and_taskbar(false);
+        self.recompute_layout();
+    }
+
+    /// Rename, Hide and Delete for one of the user's own tabs, in the same order in every menu.
+    unsafe fn append_tab_actions(&self, menu: HMENU) {
+        append_menu_str(menu, MENU_RENAME, self.strings.tab_rename);
+        append_menu_str(menu, MENU_HIDE, self.strings.ctx_hide_tab);
+        if self.group.tabs.len() > 1 {
+            append_menu_str(menu, MENU_DELETE, self.strings.tab_delete);
+        } else {
+            let text = format!("{} ({})", self.strings.tab_delete, self.strings.delete_last_tab.trim_end_matches(['.', '。', '।', '۔']));
+            let w = to_wide_null(&text);
+            let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, MENU_DELETE, PCWSTR(w.as_ptr()));
+        }
+    }
+
+    fn run_tab_action(&mut self, action: usize, tab_idx: usize) {
+        match action {
+            MENU_RENAME => self.rename_tab(tab_idx),
+            MENU_HIDE => self.close_tab(ActiveTab::User(tab_idx), false),
+            MENU_DELETE => self.delete_tab(tab_idx),
+            _ => {}
+        }
     }
 
     fn tab_labels(&self) -> Vec<String> {
@@ -1275,8 +1318,10 @@ impl AppState {
                     append_menu_str(menu, 5, self.strings.ctx_add_file);
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
                     append_menu_str(menu, 3, self.strings.tab_new);
+                    // Without a tab row there is no tab to right-click.
                     if self.ordered_tab_slots().len() == 1 {
-                        append_menu_str(menu, 7, self.strings.tab_rename);
+                        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+                        self.append_tab_actions(menu);
                     }
                 }
             }
@@ -1309,11 +1354,6 @@ impl AppState {
                 }
                 4 => self.add_manual_item(),
                 3 => self.create_new_tab(),
-                7 => {
-                    if let ActiveTab::User(idx) = self.active_tab {
-                        self.rename_tab(idx);
-                    }
-                }
                 10 => {
                     if self.active_tab == ActiveTab::Desktop {
                         self.desktop.load_if_needed(
@@ -1327,7 +1367,11 @@ impl AppState {
                     }
                     self.renderer.clear_bitmaps();
                 }
-                _ => {}
+                action => {
+                    if let ActiveTab::User(idx) = self.active_tab {
+                        self.run_tab_action(action as usize, idx);
+                    }
+                }
             }
             self.modal_open = false;
             let _ = SetForegroundWindow(self.hwnd);
@@ -1342,15 +1386,11 @@ impl AppState {
                 self.modal_open = false;
                 return;
             };
-            append_menu_str(menu, 1, self.strings.tab_rename);
+            self.append_tab_actions(menu);
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
             let srch_on = self.tab_show_search(ActiveTab::User(tab_idx));
             let srch_prefix = if srch_on { "✓ " } else { "   " };
             append_menu_str(menu, 3, &format!("{srch_prefix}{}", self.strings.ctx_toggle_search));
-            append_menu_str(menu, 4, self.strings.ctx_hide_tab);
-            if self.group.tabs.len() > 1 {
-                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                append_menu_str(menu, 2, self.strings.tab_delete);
-            }
             let cmd = TrackPopupMenuEx(
                 menu,
                 (TPM_LEFTALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD).0,
@@ -1361,14 +1401,11 @@ impl AppState {
             );
             let _ = DestroyMenu(menu);
             match cmd.0 {
-                1 => self.rename_tab(tab_idx),
-                2 => self.delete_tab(tab_idx),
-                4 => self.close_tab(ActiveTab::User(tab_idx)),
                 3 => {
                     let cur = self.tab_show_search(ActiveTab::User(tab_idx));
                     self.set_tab_show_search(ActiveTab::User(tab_idx), !cur);
                 }
-                _ => {}
+                action => self.run_tab_action(action as usize, tab_idx),
             }
             self.modal_open = false;
             let _ = SetForegroundWindow(self.hwnd);
@@ -1385,8 +1422,9 @@ impl AppState {
             };
             let srch_on = self.tab_show_search(tab);
             let srch_prefix = if srch_on { "✓ " } else { "   " };
-            append_menu_str(menu, 1, &format!("{srch_prefix}{}", self.strings.ctx_toggle_search));
             append_menu_str(menu, 2, self.strings.ctx_hide_tab);
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            append_menu_str(menu, 1, &format!("{srch_prefix}{}", self.strings.ctx_toggle_search));
             let cmd = TrackPopupMenuEx(
                 menu,
                 (TPM_LEFTALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD).0,
@@ -1398,7 +1436,7 @@ impl AppState {
             let _ = DestroyMenu(menu);
             match cmd.0 {
                 1 => self.set_tab_show_search(tab, !srch_on),
-                2 => self.close_tab(tab),
+                2 => self.close_tab(tab, false),
                 _ => {}
             }
             self.modal_open = false;
@@ -1450,12 +1488,23 @@ impl AppState {
             self.strings = get_strings(&self.config.language);
             self.dark_mode = resolve_dark_mode(self.config.theme);
             apply_win11_style(self.hwnd, self.dark_mode);
-            for changed in &res.changed_groups {
-                if changed.id == self.group.id {
-                    self.group.copy_visibility(changed);
+            let active_id = self.active_tab_id_str(self.active_tab).unwrap_or_default();
+            for (old, new) in &res.changed_groups {
+                if new.id == self.group.id {
+                    self.group.apply_tab_edits(old, new, &self.config);
                     let _ = self.paths.save_group(&self.group);
                 } else {
-                    let _ = self.paths.save_group(changed);
+                    let mut group = self.paths.load_group(&new.id, self.strings.tab_general);
+                    group.apply_tab_edits(old, new, &self.config);
+                    let _ = self.paths.save_group(&group);
+                }
+            }
+            // Deleting a tab changes the numbers of those after it.
+            match tab_by_id(&self.group, &active_id) {
+                Some(tab) => self.active_tab = tab,
+                None => {
+                    self.search_query.clear();
+                    self.active_tab = resolve_saved_active_tab(&self.group, &self.config);
                 }
             }
             if let Some(gid) = res.switch_to_group {
@@ -1629,6 +1678,7 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
         };
         let class_w = to_wide_null(WINDOW_CLASS_NAME);
         let wc = WNDCLASSW {
+            style: CS_DBLCLKS,
             lpfnWndProc: Some(wnd_proc),
             hInstance: hinst.into(),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
@@ -1712,6 +1762,7 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
             drag: None,
             tab_drag: None,
             middle_press: None,
+            last_tab_press: None,
             layout: Layout::default(),
             filtered_indices: Vec::new(),
             grouped_sections: Vec::new(),
@@ -2076,10 +2127,18 @@ unsafe extern "system" fn wnd_proc(
             }
             return DefWindowProcW(hwnd, msg, wparam, lparam);
         }
-        WM_LBUTTONDOWN => {
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let x = (lparam.0 as i16) as f32 / st.dpi_scale;
             let y = ((lparam.0 >> 16) as i16) as f32 / st.dpi_scale;
             let hit = st.layout.hit_test(x, y);
+            // The first click may have moved or resized the window, so both must hit the same tab.
+            let last_press = std::mem::replace(&mut st.last_tab_press, st.layout.tab_at(x, y));
+            if let (WM_LBUTTONDBLCLK, HitTarget::Tab(i)) = (msg, &hit) {
+                if last_press == Some(TabSlot::User(*i)) && st.active_tab == ActiveTab::User(*i) {
+                    let _ = PostMessageW(hwnd, WM_APP_RENAME_TAB, WPARAM(0), LPARAM(0));
+                    return LRESULT(0);
+                }
+            }
             if let HitTarget::Tile(item_idx) = hit {
                 st.drag = Some(DragState {
                     item_idx,
@@ -2185,9 +2244,9 @@ unsafe extern "system" fn wnd_proc(
             let released = st.layout.tab_at(x, y);
             let dragging = st.drag.is_some() || st.tab_drag.is_some();
             match middle_clicked_tab(st.middle_press.take(), released).filter(|_| !dragging) {
-                Some(TabSlot::User(i)) => st.close_tab(ActiveTab::User(i)),
-                Some(TabSlot::Desktop) => st.close_tab(ActiveTab::Desktop),
-                Some(TabSlot::StartMenu) => st.close_tab(ActiveTab::StartMenu),
+                Some(TabSlot::User(i)) => st.close_tab(ActiveTab::User(i), true),
+                Some(TabSlot::Desktop) => st.close_tab(ActiveTab::Desktop, true),
+                Some(TabSlot::StartMenu) => st.close_tab(ActiveTab::StartMenu, true),
                 Some(TabSlot::NewTab) | None => {}
             }
             return LRESULT(0);
@@ -2247,6 +2306,10 @@ unsafe extern "system" fn wnd_proc(
             if ctrl_down && (vk == b'V' as u16) && st.active_show_search() {
                 st.paste_clipboard_to_search();
                 st.request_repaint();
+                return LRESULT(0);
+            }
+            if vk == VK_F2.0 {
+                let _ = PostMessageW(hwnd, WM_APP_RENAME_TAB, WPARAM(0), LPARAM(0));
                 return LRESULT(0);
             }
             if vk == VK_ESCAPE.0 {
@@ -2370,6 +2433,16 @@ unsafe extern "system" fn wnd_proc(
             if let Some(version) = st.updater.available() {
                 st.modal_open = true;
                 confirm_and_install_update(hwnd, &st.updater, st.strings, version);
+                st.modal_open = false;
+                let _ = SetForegroundWindow(hwnd);
+                st.request_repaint();
+            }
+            return LRESULT(0);
+        }
+        WM_APP_RENAME_TAB => {
+            if let ActiveTab::User(i) = st.active_tab {
+                st.modal_open = true;
+                st.rename_tab(i);
                 st.modal_open = false;
                 let _ = SetForegroundWindow(hwnd);
                 st.request_repaint();

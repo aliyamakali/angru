@@ -747,6 +747,54 @@ pub fn middle_clicked_tab(pressed: Option<TabSlot>, released: Option<TabSlot>) -
     pressed.filter(|_| pressed == released)
 }
 
+/// Emoji in one row of the emoji window.
+pub const EMOJI_COLS: usize = 12;
+const EMOJI_CELL: f32 = 32.0;
+const EMOJI_PAD: f32 = 8.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Client size of the emoji window: the grid, and a row with "No emoji" and a hint.
+pub fn emoji_window_size(count: usize) -> (i32, i32) {
+    let last = emoji_cell(count, count);
+    (
+        (EMOJI_COLS as f32 * EMOJI_CELL + EMOJI_PAD * 2.0) as i32,
+        (last.bottom() + EMOJI_PAD) as i32,
+    )
+}
+
+/// Place of an emoji. `index == count` is the "No emoji" button below the grid.
+pub fn emoji_cell(index: usize, count: usize) -> RectF {
+    let row = |i: usize| EMOJI_PAD + (i / EMOJI_COLS) as f32 * EMOJI_CELL;
+    if index >= count {
+        let below = row(count.div_ceil(EMOJI_COLS) * EMOJI_COLS) + 6.0;
+        return RectF::new(EMOJI_PAD, below, 104.0, 36.0);
+    }
+    let x = EMOJI_PAD + (index % EMOJI_COLS) as f32 * EMOJI_CELL;
+    RectF::new(x, row(index), EMOJI_CELL, EMOJI_CELL)
+}
+
+pub fn emoji_hit(px: f32, py: f32, count: usize) -> Option<usize> {
+    (0..=count).find(|&i| emoji_cell(i, count).contains(px, py))
+}
+
+/// The selection after an arrow key. Up and down keep the column and reach "No emoji" below.
+pub fn emoji_move(index: usize, direction: Direction, count: usize) -> usize {
+    match direction {
+        Direction::Left => index.saturating_sub(1),
+        Direction::Right => (index + 1).min(count),
+        Direction::Up if index >= count => count.saturating_sub(EMOJI_COLS),
+        Direction::Up => index.checked_sub(EMOJI_COLS).unwrap_or(index),
+        Direction::Down => (index + EMOJI_COLS).min(count),
+    }
+}
+
 fn estimate_pill_width(text: &str, pad_x: f32, min_w: f32, max_w: f32) -> f32 {
     let text_w: f32 = text
         .chars()
@@ -904,6 +952,30 @@ mod tests {
         }
         assert_eq!(height_for_tabs(481, 1), 455);
         assert_eq!(height_for_tabs(481, 2), 481);
+    }
+
+    #[test]
+    fn emoji_window_works_with_mouse_and_arrow_keys() {
+        use Direction::*;
+        let count = 96;
+        let (w, h) = emoji_window_size(count);
+        for i in 0..=count {
+            let r = emoji_cell(i, count);
+            assert!(r.x >= 0.0 && r.right() <= w as f32 && r.bottom() <= h as f32);
+            assert_eq!(emoji_hit(r.x + r.w / 2.0, r.y + r.h / 2.0, count), Some(i));
+            for d in [Left, Right, Up, Down] {
+                assert!(emoji_move(i, d, count) <= count);
+            }
+        }
+        assert_eq!(emoji_hit(1.0, 1.0, count), None);
+        assert_eq!(emoji_hit(w as f32 - 10.0, h as f32 - 12.0, count), None, "the hint");
+        assert_eq!(emoji_move(5, Down, count), 17);
+        assert_eq!(emoji_move(17, Up, count), 5);
+        assert_eq!(emoji_move(5, Up, count), 5);
+        assert_eq!(emoji_move(90, Down, count), count, "No emoji");
+        assert_eq!(emoji_move(count, Up, count), 84);
+        // A 1366 x 768 screen at 150% has 464 units above the taskbar.
+        assert!(h + 40 < 464 && w < 900);
     }
 
     #[test]

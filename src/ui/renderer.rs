@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Bitmap, ID2D1Factory, ID2D1HwndRenderTarget,
+    D2D1CreateFactory, ID2D1Bitmap, ID2D1Factory, ID2D1HwndRenderTarget, ID2D1RenderTarget,
     ID2D1SolidColorBrush, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
     D2D1_BITMAP_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_HWND_RENDER_TARGET_PROPERTIES,
@@ -1007,7 +1007,7 @@ impl Renderer {
     }
 }
 
-unsafe fn make_format(
+pub(super) unsafe fn make_format(
     factory: &IDWriteFactory,
     font_name: &str,
     size: f32,
@@ -1070,8 +1070,8 @@ unsafe fn stroke_rect(
     rt.DrawRectangle(&to_d2d_rect(r), brush, width, None);
 }
 
-unsafe fn fill_round_rect(
-    rt: &ID2D1HwndRenderTarget,
+pub(super) unsafe fn fill_round_rect(
+    rt: &ID2D1RenderTarget,
     brush: &ID2D1SolidColorBrush,
     r: RectF,
     radius: f32,
@@ -1086,8 +1086,8 @@ unsafe fn fill_round_rect(
     rt.FillRoundedRectangle(&rr, brush);
 }
 
-unsafe fn stroke_round_rect(
-    rt: &ID2D1HwndRenderTarget,
+pub(super) unsafe fn stroke_round_rect(
+    rt: &ID2D1RenderTarget,
     brush: &ID2D1SolidColorBrush,
     r: RectF,
     radius: f32,
@@ -1115,8 +1115,8 @@ unsafe fn draw_hline(
     rt.DrawLine(D2D_POINT_2F { x: x0, y }, D2D_POINT_2F { x: x1, y }, brush, 1.0, None);
 }
 
-unsafe fn draw_text(
-    rt: &ID2D1HwndRenderTarget,
+pub(super) unsafe fn draw_text(
+    rt: &ID2D1RenderTarget,
     brush: &ID2D1SolidColorBrush,
     text: &str,
     fmt: &IDWriteTextFormat,

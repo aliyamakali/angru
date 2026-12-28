@@ -114,6 +114,13 @@ pub const TR: Strings = Strings {
     confirm_tab_hide: "\"{name}\" sekmesi gizlensin mi?\n\nKısayolları silinmez. Ayarlar'dan yeniden açabilirsiniz.",
     ask_show_own_tabs: "Gruplarınız bu pencerede gizli. Gösterilsin ve kısayol oraya eklensin mi?",
     confirm_tab_delete: "\"{name}\" sekmesi silinsin mi? İçindeki kısayol sayısı: {count}\n\nBu işlem geri alınamaz.",
+    btn_hide: "Gizle",
+    btn_rename: "Yeniden Adlandır",
+    btn_delete: "Sil",
+    delete_last_tab: "Kendi sekmelerinizin sonuncusu silinemez.",
+    emoji_title: "Emoji Seçin",
+    emoji_none: "Emoji yok",
+    emoji_more_hint: "Diğerleri: emoji kutusuna tıklayıp Win\u{a0}+\u{a0}. tuşlarına basın",
 };
 
 pub const EN: Strings = Strings {
@@ -230,6 +237,13 @@ pub const EN: Strings = Strings {
     confirm_tab_hide: "Hide the tab \"{name}\"?\n\nIts shortcuts are kept. You can turn it on again in Settings.",
     ask_show_own_tabs: "Your groups are hidden in this window. Show them and add the shortcut there?",
     confirm_tab_delete: "Delete the tab \"{name}\"? Shortcuts in it: {count}\n\nThis cannot be undone.",
+    btn_hide: "Hide",
+    btn_rename: "Rename",
+    btn_delete: "Delete",
+    delete_last_tab: "Your last own tab cannot be deleted.",
+    emoji_title: "Choose an Emoji",
+    emoji_none: "No emoji",
+    emoji_more_hint: "More: click the emoji field and press Win\u{a0}+\u{a0}.",
 };
 
 pub const DE: Strings = Strings {
@@ -346,6 +360,13 @@ pub const DE: Strings = Strings {
     confirm_tab_hide: "Tab \"{name}\" ausblenden?\n\nDie Verknüpfungen bleiben erhalten. Sie können ihn in den Einstellungen wieder einschalten.",
     ask_show_own_tabs: "Ihre Gruppen sind in diesem Fenster ausgeblendet. Einblenden und die Verknüpfung dort hinzufügen?",
     confirm_tab_delete: "Tab \"{name}\" löschen? Verknüpfungen darin: {count}\n\nDas kann nicht rückgängig gemacht werden.",
+    btn_hide: "Ausblenden",
+    btn_rename: "Umbenennen",
+    btn_delete: "Löschen",
+    delete_last_tab: "Ihr letzter eigener Tab kann nicht gelöscht werden.",
+    emoji_title: "Emoji auswählen",
+    emoji_none: "Kein Emoji",
+    emoji_more_hint: "Mehr: in das Emoji-Feld klicken und Win\u{a0}+\u{a0}. drücken",
 };
 
 pub const FR: Strings = Strings {
@@ -462,6 +483,13 @@ pub const FR: Strings = Strings {
     confirm_tab_hide: "Masquer l'onglet « {name} » ?\n\nSes raccourcis sont conservés. Vous pouvez le réactiver dans les paramètres.",
     ask_show_own_tabs: "Vos groupes sont masqués dans cette fenêtre. Les afficher et y ajouter le raccourci ?",
     confirm_tab_delete: "Supprimer l'onglet « {name} » ? Raccourcis dans l'onglet : {count}\n\nCette action est irréversible.",
+    btn_hide: "Masquer",
+    btn_rename: "Renommer",
+    btn_delete: "Supprimer",
+    delete_last_tab: "Votre dernier onglet ne peut pas être supprimé.",
+    emoji_title: "Choisir un emoji",
+    emoji_none: "Aucun emoji",
+    emoji_more_hint: "Plus : cliquez dans le champ emoji et appuyez sur Win\u{a0}+\u{a0}.",
 };
 
 pub const ES: Strings = Strings {
@@ -578,6 +606,13 @@ pub const ES: Strings = Strings {
     confirm_tab_hide: "¿Ocultar la pestaña \"{name}\"?\n\nSus accesos directos se conservan. Puede volver a activarla en Ajustes.",
     ask_show_own_tabs: "Sus grupos están ocultos en esta ventana. ¿Mostrarlos y añadir allí el acceso directo?",
     confirm_tab_delete: "¿Eliminar la pestaña \"{name}\"? Accesos directos que contiene: {count}\n\nEsta acción no se puede deshacer.",
+    btn_hide: "Ocultar",
+    btn_rename: "Renombrar",
+    btn_delete: "Eliminar",
+    delete_last_tab: "No se puede eliminar su última pestaña propia.",
+    emoji_title: "Elegir un emoji",
+    emoji_none: "Sin emoji",
+    emoji_more_hint: "Más: haga clic en el campo de emoji y pulse Win\u{a0}+\u{a0}.",
 };
 
 pub const PT: Strings = Strings {
@@ -694,6 +729,13 @@ pub const PT: Strings = Strings {
     confirm_tab_hide: "Ocultar a aba \"{name}\"?\n\nOs atalhos dela são mantidos. Você pode reativá-la nas Configurações.",
     ask_show_own_tabs: "Seus grupos estão ocultos nesta janela. Mostrá-los e adicionar o atalho lá?",
     confirm_tab_delete: "Excluir a aba \"{name}\"? Atalhos nela: {count}\n\nEsta ação não pode ser desfeita.",
+    btn_hide: "Ocultar",
+    btn_rename: "Renomear",
+    btn_delete: "Excluir",
+    delete_last_tab: "Sua última aba própria não pode ser excluída.",
+    emoji_title: "Escolher um emoji",
+    emoji_none: "Sem emoji",
+    emoji_more_hint: "Mais: clique no campo de emoji e pressione Win\u{a0}+\u{a0}.",
 };
 
 pub const IT: Strings = Strings {
@@ -810,6 +852,13 @@ pub const IT: Strings = Strings {
     confirm_tab_hide: "Nascondere la scheda \"{name}\"?\n\nI collegamenti vengono conservati. Puoi riattivarla nelle Impostazioni.",
     ask_show_own_tabs: "I tuoi gruppi sono nascosti in questa finestra. Mostrarli e aggiungere lì il collegamento?",
     confirm_tab_delete: "Eliminare la scheda \"{name}\"? Collegamenti contenuti: {count}\n\nL'operazione non può essere annullata.",
+    btn_hide: "Nascondi",
+    btn_rename: "Rinomina",
+    btn_delete: "Elimina",
+    delete_last_tab: "L'ultima scheda personale non può essere eliminata.",
+    emoji_title: "Scegli un'emoji",
+    emoji_none: "Nessuna emoji",
+    emoji_more_hint: "Altre: fai clic nel campo emoji e premi Win\u{a0}+\u{a0}.",
 };
 
 pub const NL: Strings = Strings {
@@ -926,4 +975,11 @@ pub const NL: Strings = Strings {
     confirm_tab_hide: "Tabblad \"{name}\" verbergen?\n\nDe snelkoppelingen blijven bewaard. U kunt het weer inschakelen via Instellingen.",
     ask_show_own_tabs: "Uw groepen zijn in dit venster verborgen. Tonen en de snelkoppeling daar toevoegen?",
     confirm_tab_delete: "Tabblad \"{name}\" verwijderen? Snelkoppelingen erin: {count}\n\nDit kan niet ongedaan worden gemaakt.",
+    btn_hide: "Verbergen",
+    btn_rename: "Naam wijzigen",
+    btn_delete: "Verwijderen",
+    delete_last_tab: "Uw laatste eigen tabblad kan niet worden verwijderd.",
+    emoji_title: "Emoji kiezen",
+    emoji_none: "Geen emoji",
+    emoji_more_hint: "Meer: klik in het emojiveld en druk op Win\u{a0}+\u{a0}.",
 };

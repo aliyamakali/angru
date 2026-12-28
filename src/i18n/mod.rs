@@ -134,6 +134,13 @@ pub struct Strings {
     pub ask_show_own_tabs: &'static str,
     /// `{name}` and `{count}` are replaced.
     pub confirm_tab_delete: &'static str,
+    pub btn_hide: &'static str,
+    pub btn_rename: &'static str,
+    pub btn_delete: &'static str,
+    pub delete_last_tab: &'static str,
+    pub emoji_title: &'static str,
+    pub emoji_none: &'static str,
+    pub emoji_more_hint: &'static str,
 }
 
 impl Strings {
@@ -231,6 +238,10 @@ mod tests {
             assert!(!lang.strings.err_load_failed.is_empty());
             assert!(!lang.strings.err_update_verify.is_empty());
             assert!(!lang.strings.sections_keep_one.is_empty());
+            assert!(lang.strings.emoji_more_hint.contains("Win\u{a0}+\u{a0}."), "{}", lang.code);
+            // The question and the explanation are shown separately.
+            assert_eq!(lang.strings.confirm_tab_hide.split("\n\n").count(), 2, "{}", lang.code);
+            assert_eq!(lang.strings.confirm_tab_delete.split("\n\n").count(), 2, "{}", lang.code);
             assert!(lang.strings.confirm_tab_hide.contains("{name}"), "{}", lang.code);
             for part in ["{name}", "{count}"] {
                 assert!(lang.strings.confirm_tab_delete.contains(part), "{}", lang.code);

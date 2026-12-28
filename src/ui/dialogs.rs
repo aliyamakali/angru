@@ -7,16 +7,19 @@ use windows::Win32::Graphics::Gdi::{
     CreateFontW, DeleteObject, GetMonitorInfoW, MonitorFromWindow, COLOR_BTNFACE, HBRUSH, HFONT,
     MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Controls::{
     InitCommonControlsEx, ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, LVCF_WIDTH, LVCOLUMNW, LVIF_STATE,
     LVIF_TEXT, LVIS_STATEIMAGEMASK, LVITEMW, LVM_DELETEALLITEMS, LVM_GETITEMSTATE, LVM_INSERTCOLUMNW,
     LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMSTATE, LVN_ITEMCHANGED,
     LVS_EX_CHECKBOXES, LVS_EX_FULLROWSELECT, LVS_NOCOLUMNHEADER, LVS_REPORT, LVS_SHOWSELALWAYS,
-    LVS_SINGLESEL, NMHDR, NMLISTVIEW,
+    LVS_SINGLESEL, NMHDR, NMLISTVIEW, LIST_VIEW_ITEM_STATE_FLAGS, LVIS_FOCUSED, LVIS_SELECTED, LVM_GETITEMCOUNT, LVM_GETNEXTITEM, LVNI_SELECTED,
+    LVN_KEYDOWN, NMITEMACTIVATE, NMLVKEYDOWN, NM_DBLCLK, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TASKDIALOG_NOTIFICATIONS,
+    TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TDF_SIZE_TO_CONTENT,
+    TDM_ENABLE_BUTTON, TDN_CREATED,
 };
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
-use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus, VK_DELETE, VK_F2};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
     GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW,
@@ -24,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
     TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON,
     BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
-    CW_USEDEFAULT, ES_AUTOHSCROLL, GWLP_USERDATA, HMENU, HWND_TOPMOST, IDC_ARROW, IDOK, IDYES, MB_DEFBUTTON2,
+    CW_USEDEFAULT, ES_AUTOHSCROLL, GWLP_USERDATA, HMENU, HWND_TOPMOST, IDCANCEL, IDC_ARROW, IDOK, IDYES, MB_DEFBUTTON2,
     MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, MB_TOPMOST,
     MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MSG,
     SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
@@ -46,11 +49,11 @@ use crate::platform::shell::{
     lnk_file_name, open_target, pick_folder_dialog,
 };
 use crate::platform::to_wide_null;
+use crate::ui::emoji::pick_emoji;
 use crate::update::{
     UpdateError, UpdateEvent, Updater, Version, CURRENT_VERSION, RELEASES_PAGE, WM_APP_UPDATE,
 };
 
-const QUICK_EMOJIS: &[&str] = &["🚀", "⚡", "📁", "🌐", "💻", "🎮", "🛠️", "📝", "🎵", "📌"];
 const WM_SETFONT: u32 = 0x0030;
 const BST_CHECKED: usize = 1;
 const BST_UNCHECKED: usize = 0;
@@ -72,13 +75,13 @@ fn scale_px(dip: i32, scale: f32) -> i32 {
     (dip as f32 * scale).round() as i32
 }
 
-unsafe fn dpi_for_owner(owner: HWND) -> (u32, f32) {
+pub(super) unsafe fn dpi_for_owner(owner: HWND) -> (u32, f32) {
     let raw = GetDpiForWindow(owner);
     let dpi = if raw == 0 { 96 } else { raw };
     (dpi, dpi as f32 / 96.0)
 }
 
-unsafe fn window_size_for_client(
+pub(super) unsafe fn window_size_for_client(
     client_w_dip: i32,
     client_h_dip: i32,
     style: WINDOW_STYLE,
@@ -169,7 +172,7 @@ unsafe fn ctrl(
     hwnd
 }
 
-unsafe fn register_dialog_class(
+pub(super) unsafe fn register_dialog_class(
     hinst: HINSTANCE,
     name: &str,
     proc_fn: windows::Win32::UI::WindowsAndMessaging::WNDPROC,
@@ -189,7 +192,7 @@ unsafe fn register_dialog_class(
 }
 
 /// Centers `dlg` over `owner` and clamps strictly inside monitor `rcWork` so the title bar is always draggable.
-unsafe fn center_on_owner(dlg: HWND, owner: HWND, w: i32, h: i32) {
+pub(super) unsafe fn center_on_owner(dlg: HWND, owner: HWND, w: i32, h: i32) {
     let mut rc = RECT::default();
     let ok = GetWindowRect(owner, &mut rc).is_ok();
     let (mut x, mut y) = if ok {
@@ -217,7 +220,7 @@ unsafe fn center_on_owner(dlg: HWND, owner: HWND, w: i32, h: i32) {
     let _ = MoveWindow(dlg, x, y, w, h, true);
 }
 
-unsafe fn run_modal_loop(owner: HWND, dlg: HWND) {
+pub(super) unsafe fn run_modal_loop(owner: HWND, dlg: HWND) {
     let _ = EnableWindow(owner, false);
     let _ = SetWindowPos(dlg, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     let _ = ShowWindow(dlg, SW_SHOW);
@@ -279,17 +282,110 @@ fn message_box(owner: HWND, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_R
     }
 }
 
-/// Asks before a tab is closed. Enter confirms, Esc cancels.
-pub fn confirm_tab_hide(owner: HWND, strings: &Strings, name: &str) -> bool {
-    let text = strings.confirm_tab_hide.replace("{name}", name);
-    message_box(owner, &text, MB_OKCANCEL | MB_ICONQUESTION) == IDOK
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseChoice {
+    Cancel,
+    Hide,
+    Delete,
 }
 
-pub fn confirm_tab_delete(owner: HWND, strings: &Strings, name: &str, items: usize) -> bool {
-    let text = strings
-        .confirm_tab_delete
-        .replace("{count}", &items.to_string())
-        .replace("{name}", name);
+/// Whether the question about closing a tab also has a Delete button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteButton {
+    None,
+    /// The last own tab: the button is greyed, with the reason in the text.
+    Disabled,
+    Enabled,
+}
+
+const HIDE_BUTTON: i32 = 100;
+const DELETE_BUTTON: i32 = 101;
+
+type TaskDialogFn = unsafe extern "system" fn(
+    *const TASKDIALOGCONFIG,
+    *mut i32,
+    *mut i32,
+    *mut windows::Win32::Foundation::BOOL,
+) -> windows::core::HRESULT;
+
+/// Asks before a tab is closed. Enter hides it, Esc cancels.
+pub fn ask_close_tab(owner: HWND, strings: &Strings, name: &str, delete: DeleteButton) -> CloseChoice {
+    let text = strings.confirm_tab_hide.replace("{name}", name);
+    // Looked up when needed: only version 6 of the library, chosen by the manifest, has it.
+    let task_dialog = unsafe {
+        LoadLibraryW(windows::core::w!("comctl32.dll"))
+            .ok()
+            .and_then(|lib| GetProcAddress(lib, windows::core::s!("TaskDialogIndirect")))
+            .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, TaskDialogFn>(f))
+    };
+    let answer = task_dialog.and_then(|show| unsafe { show_close_dialog(show, owner, strings, &text, delete) });
+    answer.unwrap_or_else(|| match message_box(owner, &text, MB_OKCANCEL | MB_ICONQUESTION) {
+        IDOK => CloseChoice::Hide,
+        _ => CloseChoice::Cancel,
+    })
+}
+
+unsafe fn show_close_dialog(
+    show: TaskDialogFn,
+    owner: HWND,
+    strings: &Strings,
+    text: &str,
+    delete: DeleteButton,
+) -> Option<CloseChoice> {
+    let (question, kept) = text.split_once("\n\n").unwrap_or((text, ""));
+    let body = match delete {
+        DeleteButton::Disabled => format!("{kept}\n\n{}", strings.delete_last_tab),
+        _ => kept.to_string(),
+    };
+    let wide = [question, &body, "ANGRU", strings.btn_hide, strings.btn_delete, strings.btn_cancel]
+        .map(to_wide_null);
+    let ptr = |i: usize| PCWSTR(wide[i].as_ptr());
+    let mut buttons = vec![TASKDIALOG_BUTTON { nButtonID: HIDE_BUTTON, pszButtonText: ptr(3) }];
+    if delete != DeleteButton::None {
+        buttons.push(TASKDIALOG_BUTTON { nButtonID: DELETE_BUTTON, pszButtonText: ptr(4) });
+    }
+    buttons.push(TASKDIALOG_BUTTON { nButtonID: IDCANCEL.0, pszButtonText: ptr(5) });
+    let config = TASKDIALOGCONFIG {
+        cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: owner,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_SIZE_TO_CONTENT,
+        pszWindowTitle: ptr(2),
+        pszMainInstruction: ptr(0),
+        pszContent: ptr(1),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        nDefaultButton: HIDE_BUTTON,
+        pfCallback: Some(close_dialog_event),
+        lpCallbackData: (delete == DeleteButton::Disabled) as isize,
+        ..Default::default()
+    };
+    let mut pressed = 0;
+    show(&config, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()).ok().ok()?;
+    Some(match pressed {
+        HIDE_BUTTON => CloseChoice::Hide,
+        DELETE_BUTTON => CloseChoice::Delete,
+        _ => CloseChoice::Cancel,
+    })
+}
+
+unsafe extern "system" fn close_dialog_event(
+    hwnd: HWND,
+    event: TASKDIALOG_NOTIFICATIONS,
+    _: WPARAM,
+    _: LPARAM,
+    grey_delete: isize,
+) -> windows::core::HRESULT {
+    if event == TDN_CREATED && grey_delete != 0 {
+        SendMessageW(hwnd, TDM_ENABLE_BUTTON.0 as u32, WPARAM(DELETE_BUTTON as usize), LPARAM(0));
+    }
+    windows::Win32::Foundation::S_OK
+}
+
+/// `undoable`: nothing is saved yet, so the text does not say that this is final.
+pub fn confirm_tab_delete(owner: HWND, strings: &Strings, name: &str, items: usize, undoable: bool) -> bool {
+    let text = strings.confirm_tab_delete;
+    let text = if undoable { text.split("\n\n").next().unwrap_or(text) } else { text };
+    let text = text.replace("{count}", &items.to_string()).replace("{name}", name);
     message_box(owner, &text, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
 }
 
@@ -356,9 +452,25 @@ pub fn show_update_event(
 // 1. Simple Name + Optional Emoji Dialog (Tabs / Groups / Emoji)
 // ============================================================
 
+const EMOJI_BUTTON: &str = "😀";
+
+/// Opens the emoji window. Returns false if the user cancelled.
+unsafe fn pick_emoji_into(edit: HWND, owner: HWND, strings: &'static Strings) -> bool {
+    let picked = pick_emoji(owner, &get_text(edit), strings);
+    // The Windows emoji panel (Win + .) types into the field with the focus.
+    let _ = SetFocus(edit);
+    let Some(emoji) = picked else {
+        return false;
+    };
+    let w = to_wide_null(emoji);
+    let _ = SetWindowTextW(edit, PCWSTR(w.as_ptr()));
+    true
+}
+
 struct InputDialogState {
     name_edit: HWND,
     emoji_edit: HWND,
+    strings: &'static Strings,
     accepted: bool,
     result_name: String,
     result_emoji: Option<String>,
@@ -369,7 +481,7 @@ pub fn show_input_dialog(
     title: &str,
     initial_name: &str,
     initial_emoji: Option<&str>,
-    strings: &Strings,
+    strings: &'static Strings,
 ) -> Option<(String, Option<String>)> {
     unsafe {
         let (dpi, s) = dpi_for_owner(owner);
@@ -441,6 +553,7 @@ pub fn show_input_dialog(
             font,
             s,
         );
+        let _ = ctrl(dlg, hinst, "BUTTON", EMOJI_BUTTON, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 130, 85, 40, 26, 103, font, s);
         let _ = ctrl(
             dlg,
             hinst,
@@ -473,6 +586,7 @@ pub fn show_input_dialog(
         let mut state = InputDialogState {
             name_edit,
             emoji_edit,
+            strings,
             accepted: false,
             result_name: String::new(),
             result_emoji: None,
@@ -507,6 +621,9 @@ unsafe extern "system" fn input_dlg_proc(
                 st.result_emoji = if em.is_empty() { None } else { Some(em) };
                 st.accepted = true;
                 let _ = DestroyWindow(hwnd);
+                return LRESULT(0);
+            } else if id == 103 && !state_ptr.is_null() {
+                pick_emoji_into((*state_ptr).emoji_edit, hwnd, (*state_ptr).strings);
                 return LRESULT(0);
             } else if id == 2 {
                 let _ = DestroyWindow(hwnd);
@@ -744,6 +861,7 @@ struct EditDlgState {
     radio_emoji: HWND,
     custom_path_edit: HWND,
     emoji_edit: HWND,
+    strings: &'static Strings,
     accepted: bool,
     updated: ShortcutItem,
 }
@@ -752,7 +870,7 @@ pub fn show_edit_item_dialog(
     owner: HWND,
     item: &ShortcutItem,
     is_new: bool,
-    strings: &Strings,
+    strings: &'static Strings,
 ) -> Option<ShortcutItem> {
     unsafe {
         let (dpi, s) = dpi_for_owner(owner);
@@ -761,7 +879,7 @@ pub fn show_edit_item_dialog(
 
         let ex_style = WS_EX_TOPMOST | WS_EX_DLGMODALFRAME;
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-        let (win_w, win_h) = window_size_for_client(444, 416, style, ex_style, dpi);
+        let (win_w, win_h) = window_size_for_client(444, 388, style, ex_style, dpi);
 
         let title_str = if is_new {
             strings.create_title
@@ -819,11 +937,7 @@ pub fn show_edit_item_dialog(
         };
         let emoji_edit = ctrl(dlg, hinst, "EDIT", emoji_initial, WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG, 186, 310, 96, 24, 206, font, s);
 
-        // Quick emoji preset buttons
-        for (i, em) in QUICK_EMOJIS.iter().enumerate() {
-            let bx = 16 + (i as i32) * 41;
-            let _ = ctrl(dlg, hinst, "BUTTON", em, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, bx, 340, 38, 28, 300 + i, font, s);
-        }
+        let _ = ctrl(dlg, hinst, "BUTTON", EMOJI_BUTTON, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 288, 309, 40, 26, 213, font, s);
 
         match &item.icon {
             IconSpec::Auto => {
@@ -837,8 +951,8 @@ pub fn show_edit_item_dialog(
             }
         }
 
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_save, WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 256, 376, 82, 28, 1, font, s);
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_cancel, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 346, 376, 82, 28, 2, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_save, WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 256, 348, 82, 28, 1, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_cancel, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 346, 348, 82, 28, 2, font, s);
 
         let mut state = EditDlgState {
             name_edit,
@@ -850,6 +964,7 @@ pub fn show_edit_item_dialog(
             radio_emoji,
             custom_path_edit,
             emoji_edit,
+            strings,
             accepted: false,
             updated: item.clone(),
         };
@@ -914,13 +1029,16 @@ unsafe extern "system" fn edit_dlg_proc(
                         SendMessageW(st.radio_emoji, BM_SETCHECK, WPARAM(BST_UNCHECKED), LPARAM(0));
                     }
                     return LRESULT(0);
-                } else if (300..300 + QUICK_EMOJIS.len()).contains(&id) {
-                    let em = QUICK_EMOJIS[id - 300];
-                    let w = to_wide_null(em);
-                    let _ = SetWindowTextW(st.emoji_edit, PCWSTR(w.as_ptr()));
-                    SendMessageW(st.radio_auto, BM_SETCHECK, WPARAM(BST_UNCHECKED), LPARAM(0));
-                    SendMessageW(st.radio_custom, BM_SETCHECK, WPARAM(BST_UNCHECKED), LPARAM(0));
-                    SendMessageW(st.radio_emoji, BM_SETCHECK, WPARAM(BST_CHECKED), LPARAM(0));
+                } else if id == 213 {
+                    if pick_emoji_into(st.emoji_edit, hwnd, st.strings) {
+                        // Without an emoji the icon of the program is used again.
+                        let has_emoji = !get_text(st.emoji_edit).is_empty();
+                        if has_emoji || is_checked(st.radio_emoji) {
+                            set_checked(st.radio_auto, !has_emoji);
+                            set_checked(st.radio_custom, false);
+                            set_checked(st.radio_emoji, has_emoji);
+                        }
+                    }
                     return LRESULT(0);
                 } else if id == 1 {
                     st.updated.name = get_text(st.name_edit).trim().to_string();
@@ -986,8 +1104,8 @@ unsafe extern "system" fn edit_dlg_proc(
 
 pub struct SettingsResult {
     pub config: AppConfig,
-    /// Groups in which sections or tabs were turned on or off.
-    pub changed_groups: Vec<GroupData>,
+    /// Groups whose sections or tabs were changed: as they were before, and as they should be.
+    pub changed_groups: Vec<(GroupData, GroupData)>,
     pub switch_to_group: Option<String>,
 }
 
@@ -1002,6 +1120,7 @@ struct SettingsDlgState {
     chk_close: HWND,
     chk_own_tabs: HWND,
     tab_list: HWND,
+    tab_buttons: [HWND; 2],
     note: HWND,
     chk_desktop: HWND,
     chk_desktop_all: HWND,
@@ -1186,11 +1305,14 @@ pub fn show_settings_dialog(
             | LVS_NOCOLUMNHEADER
             | LVS_SINGLESEL
             | LVS_SHOWSELALWAYS;
-        let tab_list = ctrl(dlg, hinst, "SysListView32", "", list_style, 462, 162, 382, 86, 417, font, s);
+        let tab_list = ctrl(dlg, hinst, "SysListView32", "", list_style, 462, 162, 244, 86, 417, font, s);
         let list_ex = LPARAM((LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT) as isize);
         SendMessageW(tab_list, LVM_SETEXTENDEDLISTVIEWSTYLE, WPARAM(0), list_ex);
-        let column = LVCOLUMNW { mask: LVCF_WIDTH, cx: scale_px(356, s), ..Default::default() };
+        let column = LVCOLUMNW { mask: LVCF_WIDTH, cx: scale_px(218, s), ..Default::default() };
         SendMessageW(tab_list, LVM_INSERTCOLUMNW, WPARAM(0), LPARAM(&column as *const _ as isize));
+        let push = WS_TABSTOP.0 | BS_PUSHBUTTON as u32;
+        let btn_rename = ctrl(dlg, hinst, "BUTTON", strings.btn_rename, push, 712, 161, 132, 28, 444, font, s);
+        let btn_delete = ctrl(dlg, hinst, "BUTTON", strings.btn_delete, push, 712, 193, 132, 28, 445, font, s);
         let chk_desktop = ctrl(dlg, hinst, "BUTTON", strings.chk_show_desktop_tab, check, 444, 254, 400, 22, 411, font, s);
         let chk_desktop_all = ctrl(dlg, hinst, "BUTTON", strings.chk_desktop_show_all, check, 462, 278, 382, 22, 413, font, s);
         set_checked(chk_desktop_all, config.desktop_show_all_files);
@@ -1208,6 +1330,7 @@ pub fn show_settings_dialog(
             chk_close,
             chk_own_tabs,
             tab_list,
+            tab_buttons: [btn_rename, btn_delete],
             note,
             chk_desktop,
             chk_desktop_all,
@@ -1318,7 +1441,73 @@ impl SettingsDlgState {
 
     unsafe fn show_dependent(&self, show: Sections) {
         let _ = EnableWindow(self.tab_list, show.groups);
+        let selected = show.groups && self.selected_tab().is_some();
+        let _ = EnableWindow(self.tab_buttons[0], selected);
+        let _ = EnableWindow(self.tab_buttons[1], selected && self.tab_count() > 1);
         let _ = EnableWindow(self.chk_desktop_all, show.desktop);
+    }
+
+    unsafe fn tab_count(&self) -> isize {
+        SendMessageW(self.tab_list, LVM_GETITEMCOUNT, WPARAM(0), LPARAM(0)).0
+    }
+
+    unsafe fn selected_tab(&self) -> Option<usize> {
+        let first = WPARAM(usize::MAX);
+        let i = SendMessageW(self.tab_list, LVM_GETNEXTITEM, first, LPARAM(LVNI_SELECTED as isize)).0;
+        usize::try_from(i).ok()
+    }
+
+    /// Also takes the focus from a button that may be greyed now.
+    unsafe fn select_tab(&self, i: usize) {
+        let _ = SetFocus(self.tab_list);
+        let on = LIST_VIEW_ITEM_STATE_FLAGS(LVIS_SELECTED.0 | LVIS_FOCUSED.0);
+        let item = LVITEMW { mask: LVIF_STATE, state: on, stateMask: on, ..Default::default() };
+        SendMessageW(self.tab_list, LVM_SETITEMSTATE, WPARAM(i), LPARAM(&item as *const _ as isize));
+    }
+
+    /// Renames the selected tab. Saved only with the dialog, like everything here.
+    unsafe fn rename_tab(&mut self, hwnd: HWND) {
+        let (Some(i), strings) = (self.selected_tab(), self.strings) else {
+            return;
+        };
+        let Some(tab) = self.shown_group().and_then(|(_, g)| g.tabs.get_mut(i)) else {
+            return;
+        };
+        let (name, emoji) = (tab.name.clone(), tab.emoji.clone());
+        let Some(input) = show_input_dialog(hwnd, strings.tab_rename, &name, emoji.as_deref(), strings) else {
+            return;
+        };
+        if let Some(tab) = self.shown_group().and_then(|(_, g)| g.tabs.get_mut(i)) {
+            (tab.name, tab.emoji) = input;
+        }
+        self.fill_sections();
+        self.select_tab(i);
+    }
+
+    unsafe fn delete_tab(&mut self, hwnd: HWND) {
+        let (Some(i), strings) = (self.selected_tab(), self.strings) else {
+            return;
+        };
+        let Some((_, group)) = self.shown_group() else {
+            return;
+        };
+        let (count, Some(tab)) = (group.tabs.len(), group.tabs.get(i)) else {
+            return;
+        };
+        let (id, name, items) = (tab.id.clone(), tab.name.clone(), tab.items.len());
+        if count < 2 {
+            self.set_note(strings.delete_last_tab);
+            return;
+        }
+        if !confirm_tab_delete(hwnd, strings, &name, items, true) {
+            return;
+        }
+        let config = self.config.clone();
+        if let Some((_, group)) = self.shown_group() {
+            group.delete_tab(&id, &config);
+        }
+        self.fill_sections();
+        self.select_tab(i.min(count - 2));
     }
 
     unsafe fn set_note(&self, text: &str) {
@@ -1353,12 +1542,9 @@ impl SettingsDlgState {
         self.set_note(self.strings.sections_note);
     }
 
-    fn changed_groups(&self) -> Vec<GroupData> {
-        let look = |g: &GroupData| {
-            let hidden: Vec<bool> = g.tabs.iter().map(|t| t.hidden).collect();
-            (g.visible_sections(&self.config), hidden)
-        };
-        self.edited.iter().filter(|(old, new)| look(old) != look(new)).map(|(_, new)| new.clone()).collect()
+    fn changed_groups(&self) -> Vec<(GroupData, GroupData)> {
+        let changed = |(old, new): &&(GroupData, GroupData)| old.has_tab_edits(new, &self.config);
+        self.edited.iter().filter(changed).cloned().collect()
     }
 }
 
@@ -1461,6 +1647,12 @@ unsafe extern "system" fn settings_dlg_proc(
                 } else if id == 430 && (wparam.0 >> 16) as u16 == CBN_SELCHANGE {
                     st.fill_sections();
                     return LRESULT(0);
+                } else if id == 444 {
+                    st.rename_tab(hwnd);
+                    return LRESULT(0);
+                } else if id == 445 {
+                    st.delete_tab(hwnd);
+                    return LRESULT(0);
                 } else if id == 443 {
                     st.updater.start_manual_check(hwnd);
                     return LRESULT(0);
@@ -1536,8 +1728,30 @@ unsafe extern "system" fn settings_dlg_proc(
                 let now = change.uNewState & LVIS_STATEIMAGEMASK.0;
                 if !(*ptr).filling && was != 0 && was != now {
                     (*ptr).read_sections();
+                } else if !(*ptr).filling {
+                    let (groups, desktop) = (is_checked((*ptr).chk_own_tabs), is_checked((*ptr).chk_desktop));
+                    (*ptr).show_dependent(Sections { groups, desktop, start_menu: false });
+                    if (change.uNewState & !change.uOldState) & LVIS_SELECTED.0 != 0 {
+                        // Says why Delete is greyed.
+                        let last = (*ptr).tab_count() < 2;
+                        let strings = (*ptr).strings;
+                        (*ptr).set_note(if last { strings.delete_last_tab } else { strings.sections_note });
+                    }
                 }
                 return LRESULT(0);
+            }
+            if !ptr.is_null() && !hdr.is_null() && (*hdr).idFrom == 417 {
+                let key = match (*hdr).code {
+                    LVN_KEYDOWN => (*(lparam.0 as *const NMLVKEYDOWN)).wVKey,
+                    // Not on the check box.
+                    NM_DBLCLK if (*(lparam.0 as *const NMITEMACTIVATE)).ptAction.x > scale_px(22, dpi_for_owner(hwnd).1) => VK_F2.0,
+                    _ => 0,
+                };
+                // Posted, because the list is still handling the key or the click.
+                let command = if key == VK_F2.0 { 444 } else if key == VK_DELETE.0 { 445 } else { 0 };
+                if command != 0 {
+                    let _ = PostMessageW(hwnd, WM_COMMAND, WPARAM(command), LPARAM(0));
+                }
             }
         }
         WM_APP_UPDATE => {

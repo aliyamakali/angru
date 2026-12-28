@@ -273,11 +273,15 @@ impl GroupData {
 
     /// Deletes one of the user's own tabs. The last one cannot be deleted.
     pub fn delete_tab(&mut self, id: &str, config: &AppConfig) -> bool {
-        if self.tabs.len() < 2 || !self.tabs.iter().any(|t| t.id == id) {
+        let pos = self.tabs.iter().position(|t| t.id == id);
+        let Some(pos) = pos.filter(|_| self.tabs.len() > 1) else {
             return false;
-        }
-        self.tabs.retain(|t| t.id != id);
+        };
+        self.tabs.remove(pos);
         self.tab_order.retain(|x| x != id);
+        if pos < self.active_tab_index {
+            self.active_tab_index -= 1;
+        }
         self.active_tab_index = self.active_tab_index.min(self.tabs.len() - 1);
         self.keep_one_visible(config);
         true
@@ -303,14 +307,31 @@ impl GroupData {
         }
     }
 
-    /// Takes over which sections and tabs are hidden, and nothing else.
-    pub fn copy_visibility(&mut self, from: &GroupData) {
-        self.sections = from.sections;
+    /// Takes over what changed from `old` to `new` in Settings: hidden sections and tabs, tab
+    /// names and deleted tabs. Everything else, such as shortcuts, stays as it is here.
+    pub fn apply_tab_edits(&mut self, old: &GroupData, new: &GroupData, config: &AppConfig) {
+        self.sections = new.sections;
         for tab in &mut self.tabs {
-            if let Some(src) = from.tabs.iter().find(|t| t.id == tab.id) {
+            if let Some(src) = new.tabs.iter().find(|t| t.id == tab.id) {
                 tab.hidden = src.hidden;
+                tab.name.clone_from(&src.name);
+                tab.emoji.clone_from(&src.emoji);
             }
         }
+        for gone in old.tabs.iter().filter(|o| new.tabs.iter().all(|n| n.id != o.id)) {
+            self.delete_tab(&gone.id, config);
+        }
+        self.keep_one_visible(config);
+    }
+
+    /// Whether `apply_tab_edits` would change anything.
+    pub fn has_tab_edits(&self, new: &GroupData, config: &AppConfig) -> bool {
+        let look = |g: &GroupData| {
+            let tabs: Vec<_> =
+                g.tabs.iter().map(|t| (t.id.clone(), t.name.clone(), t.emoji.clone(), t.hidden)).collect();
+            (g.visible_sections(config), tabs)
+        };
+        look(self) != look(new)
     }
 
     /// All tab IDs in the user's saved order, hidden ones included.
@@ -599,14 +620,47 @@ mod tests {
     }
 
     #[test]
-    fn settings_copy_only_what_is_hidden() {
+    fn settings_change_only_names_and_what_is_hidden_or_deleted() {
+        let config = AppConfig::default();
+        let old = two_tabs();
+        let mut new = old.clone();
+        assert!(!old.has_tab_edits(&new, &config));
+        new.tabs[0].hidden = true;
+        new.tabs[0].name = "Büro".into();
+        new.tabs[0].emoji = Some("👨‍👩‍👧".into());
+        new.sections = Some(Sections { desktop: false, ..Default::default() });
+        assert!(old.has_tab_edits(&new, &config));
+
+        // Cancelled: only the copy was edited. Saved: applied to the group as it is by then.
+        let mut group = old.clone();
+        group.tabs[0].items.push(ShortcutItem { name: "Word".into(), ..Default::default() });
+        group.active_tab_id = Some("work".into());
+        group.active_tab_index = 1;
+        group.apply_tab_edits(&old, &new, &config);
+        assert_eq!((group.tabs[0].name.as_str(), group.tabs[0].hidden), ("Büro", true));
+        assert_eq!(group.tabs[0].emoji.as_deref(), Some("👨‍👩‍👧"), "not cut");
+        assert_eq!(group.tabs[0].items.len(), 1);
+        assert_eq!(group.sections, new.sections);
+
+        // Deleting the first tab: the last used one is still the same tab.
+        let old = new.clone();
+        assert!(new.delete_tab("general", &config));
+        group.apply_tab_edits(&old, &new, &config);
+        assert_eq!(group.tabs.len(), 1);
+        assert_eq!((group.active_tab_index, group.start_tab_id(Sections::default())), (0, "work".into()));
+        assert!(!group.tab_order.contains(&"general".to_string()));
+        assert!(!new.delete_tab("work", &config), "the last own tab stays");
+    }
+
+    #[test]
+    fn emoji_of_several_code_points_survive_saving() {
         let mut g = two_tabs();
-        let mut edited = g.clone();
-        edited.tabs[0].hidden = true;
-        edited.tabs[0].name = "other".into();
-        edited.sections = Some(Sections { desktop: false, ..Default::default() });
-        g.copy_visibility(&edited);
-        assert!(g.tabs[0].hidden && !g.tabs[1].hidden);
-        assert_eq!((g.tabs[0].name.as_str(), g.sections), ("Genel", edited.sections));
+        for emoji in ["❤️", "🛠️", "👨‍💻", "👨‍👩‍👧", "🏳️‍🌈", "🇹🇷", "👍🏽"] {
+            g.tabs[0].emoji = Some(emoji.into());
+            g.tabs[0].name = "Ev".into();
+            let back: GroupData = serde_json::from_str(&serde_json::to_string(&g).expect("json")).expect("group");
+            assert_eq!(back.tabs[0].emoji.as_deref(), Some(emoji));
+            assert_eq!(back.tabs[0].label(), format!("{emoji} Ev"));
+        }
     }
 }

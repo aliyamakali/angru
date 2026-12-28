@@ -114,6 +114,13 @@ pub const AR: Strings = Strings {
     confirm_tab_hide: "هل تريد إخفاء التبويب \"{name}\"؟\n\nستبقى اختصاراته محفوظة. يمكنك إظهاره من جديد من الإعدادات.",
     ask_show_own_tabs: "مجموعاتك مخفية في هذه النافذة. هل تريد إظهارها وإضافة الاختصار إليها؟",
     confirm_tab_delete: "هل تريد حذف التبويب \"{name}\"؟ عدد الاختصارات فيه: {count}\n\nلا يمكن التراجع عن هذا الإجراء.",
+    btn_hide: "إخفاء",
+    btn_rename: "إعادة تسمية",
+    btn_delete: "حذف",
+    delete_last_tab: "لا يمكن حذف آخر تبويب خاص بك.",
+    emoji_title: "اختيار رمز تعبيري",
+    emoji_none: "بلا رمز",
+    emoji_more_hint: "المزيد: انقر حقل الرمز التعبيري واضغط Win\u{a0}+\u{a0}.",
 };
 
 pub const MS: Strings = Strings {
@@ -230,6 +237,13 @@ pub const MS: Strings = Strings {
     confirm_tab_hide: "Sembunyikan tab \"{name}\"?\n\nPintasannya dikekalkan. Anda boleh menghidupkannya semula dalam Tetapan.",
     ask_show_own_tabs: "Kumpulan anda tersembunyi dalam tetingkap ini. Papar dan tambah pintasan di situ?",
     confirm_tab_delete: "Padam tab \"{name}\"? Pintasan di dalamnya: {count}\n\nTindakan ini tidak boleh dibuat asal.",
+    btn_hide: "Sembunyi",
+    btn_rename: "Namakan semula",
+    btn_delete: "Padam",
+    delete_last_tab: "Tab terakhir anda tidak boleh dipadam.",
+    emoji_title: "Pilih Emoji",
+    emoji_none: "Tiada emoji",
+    emoji_more_hint: "Lagi: klik medan emoji dan tekan Win\u{a0}+\u{a0}.",
 };
 
 pub const UR: Strings = Strings {
@@ -346,4 +360,11 @@ pub const UR: Strings = Strings {
     confirm_tab_hide: "ٹیب \"{name}\" چھپائیں؟\n\nاس کے شارٹ کٹس محفوظ رہیں گے۔ آپ اسے ترتیبات میں دوبارہ آن کر سکتے ہیں۔",
     ask_show_own_tabs: "اس ونڈو میں آپ کے گروپس چھپے ہوئے ہیں۔ انہیں دکھا کر شارٹ کٹ وہاں شامل کریں؟",
     confirm_tab_delete: "ٹیب \"{name}\" حذف کریں؟ اس میں شارٹ کٹس: {count}\n\nیہ عمل واپس نہیں ہو سکتا۔",
+    btn_hide: "چھپائیں",
+    btn_rename: "نام بدلیں",
+    btn_delete: "حذف کریں",
+    delete_last_tab: "آپ کا آخری ٹیب حذف نہیں کیا جا سکتا۔",
+    emoji_title: "ایموجی منتخب کریں",
+    emoji_none: "کوئی ایموجی نہیں",
+    emoji_more_hint: "مزید: ایموجی خانے پر کلک کر کے Win\u{a0}+\u{a0}. دبائیں",
 };

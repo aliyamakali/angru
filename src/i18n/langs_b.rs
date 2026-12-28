@@ -114,6 +114,13 @@ pub const PL: Strings = Strings {
     confirm_tab_hide: "Ukryć kartę \"{name}\"?\n\nJej skróty zostaną zachowane. Możesz ją ponownie włączyć w Ustawieniach.",
     ask_show_own_tabs: "Twoje grupy są ukryte w tym oknie. Pokazać je i dodać tam skrót?",
     confirm_tab_delete: "Usunąć kartę \"{name}\"? Liczba skrótów: {count}\n\nTej operacji nie można cofnąć.",
+    btn_hide: "Ukryj",
+    btn_rename: "Zmień nazwę",
+    btn_delete: "Usuń",
+    delete_last_tab: "Nie można usunąć ostatniej własnej karty.",
+    emoji_title: "Wybierz emoji",
+    emoji_none: "Bez emoji",
+    emoji_more_hint: "Więcej: kliknij pole emoji i naciśnij Win\u{a0}+\u{a0}.",
 };
 
 pub const RU: Strings = Strings {
@@ -230,6 +237,13 @@ pub const RU: Strings = Strings {
     confirm_tab_hide: "Скрыть вкладку \"{name}\"?\n\nЕё ярлыки сохранятся. Снова включить её можно в настройках.",
     ask_show_own_tabs: "Ваши группы скрыты в этом окне. Показать их и добавить туда ярлык?",
     confirm_tab_delete: "Удалить вкладку \"{name}\"? Ярлыков в ней: {count}\n\nЭто действие нельзя отменить.",
+    btn_hide: "Скрыть",
+    btn_rename: "Переименовать",
+    btn_delete: "Удалить",
+    delete_last_tab: "Последнюю свою вкладку удалить нельзя.",
+    emoji_title: "Выберите эмодзи",
+    emoji_none: "Без эмодзи",
+    emoji_more_hint: "Ещё: щёлкните поле эмодзи и нажмите Win\u{a0}+\u{a0}.",
 };
 
 pub const UK: Strings = Strings {
@@ -346,6 +360,13 @@ pub const UK: Strings = Strings {
     confirm_tab_hide: "Приховати вкладку \"{name}\"?\n\nЇї ярлики збережуться. Знову ввімкнути її можна в налаштуваннях.",
     ask_show_own_tabs: "Ваші групи приховано в цьому вікні. Показати їх і додати туди ярлик?",
     confirm_tab_delete: "Видалити вкладку \"{name}\"? Ярликів у ній: {count}\n\nЦю дію не можна скасувати.",
+    btn_hide: "Приховати",
+    btn_rename: "Перейменувати",
+    btn_delete: "Видалити",
+    delete_last_tab: "Останню власну вкладку не можна видалити.",
+    emoji_title: "Виберіть емодзі",
+    emoji_none: "Без емодзі",
+    emoji_more_hint: "Більше: клацніть поле емодзі й натисніть Win\u{a0}+\u{a0}.",
 };
 
 pub const JA: Strings = Strings {
@@ -462,6 +483,13 @@ pub const JA: Strings = Strings {
     confirm_tab_hide: "タブ「{name}」を非表示にしますか？\n\nショートカットは残ります。設定で再び表示できます。",
     ask_show_own_tabs: "このウィンドウではグループが非表示です。表示してショートカットを追加しますか？",
     confirm_tab_delete: "タブ「{name}」を削除しますか？ 含まれるショートカット: {count}\n\nこの操作は元に戻せません。",
+    btn_hide: "非表示",
+    btn_rename: "名前の変更",
+    btn_delete: "削除",
+    delete_last_tab: "最後の自分のタブは削除できません。",
+    emoji_title: "絵文字を選択",
+    emoji_none: "絵文字なし",
+    emoji_more_hint: "その他: 絵文字欄をクリックして Win\u{a0}+\u{a0}. を押します",
 };
 
 pub const KO: Strings = Strings {
@@ -578,6 +606,13 @@ pub const KO: Strings = Strings {
     confirm_tab_hide: "\"{name}\" 탭을 숨길까요?\n\n바로 가기는 그대로 유지됩니다. 설정에서 다시 켤 수 있습니다.",
     ask_show_own_tabs: "이 창에서는 그룹이 숨겨져 있습니다. 표시하고 바로 가기를 추가할까요?",
     confirm_tab_delete: "\"{name}\" 탭을 삭제할까요? 포함된 바로 가기: {count}\n\n이 작업은 되돌릴 수 없습니다.",
+    btn_hide: "숨기기",
+    btn_rename: "이름 바꾸기",
+    btn_delete: "삭제",
+    delete_last_tab: "마지막 내 탭은 삭제할 수 없습니다.",
+    emoji_title: "이모지 선택",
+    emoji_none: "이모지 없음",
+    emoji_more_hint: "더 보기: 이모지 칸을 클릭하고 Win\u{a0}+\u{a0}. 키를 누르세요",
 };
 
 pub const ZH: Strings = Strings {
@@ -694,6 +729,13 @@ pub const ZH: Strings = Strings {
     confirm_tab_hide: "要隐藏标签页“{name}”吗？\n\n其中的快捷方式会保留。可在设置中重新开启。",
     ask_show_own_tabs: "此窗口已隐藏您的分组。要显示分组并把快捷方式添加到其中吗？",
     confirm_tab_delete: "要删除标签页“{name}”吗？其中的快捷方式: {count}\n\n此操作无法撤消。",
+    btn_hide: "隐藏",
+    btn_rename: "重命名",
+    btn_delete: "删除",
+    delete_last_tab: "无法删除您的最后一个标签页。",
+    emoji_title: "选择表情符号",
+    emoji_none: "无表情符号",
+    emoji_more_hint: "更多: 点击表情符号框，然后按 Win\u{a0}+\u{a0}.",
 };
 
 pub const HI: Strings = Strings {
@@ -810,6 +852,13 @@ pub const HI: Strings = Strings {
     confirm_tab_hide: "टैब \"{name}\" छिपाएं?\n\nइसके शॉर्टकट बने रहेंगे। आप इसे सेटिंग में फिर चालू कर सकते हैं।",
     ask_show_own_tabs: "इस विंडो में आपके समूह छिपे हैं। उन्हें दिखाकर शॉर्टकट वहां जोड़ें?",
     confirm_tab_delete: "टैब \"{name}\" हटाएं? इसमें शॉर्टकट: {count}\n\nइसे वापस नहीं लाया जा सकता।",
+    btn_hide: "छिपाएं",
+    btn_rename: "नाम बदलें",
+    btn_delete: "हटाएं",
+    delete_last_tab: "आपका आखिरी अपना टैब हटाया नहीं जा सकता।",
+    emoji_title: "इमोजी चुनें",
+    emoji_none: "कोई इमोजी नहीं",
+    emoji_more_hint: "और: इमोजी बॉक्स पर क्लिक करके Win\u{a0}+\u{a0}. दबाएं",
 };
 
 pub const ID: Strings = Strings {
@@ -926,4 +975,11 @@ pub const ID: Strings = Strings {
     confirm_tab_hide: "Sembunyikan tab \"{name}\"?\n\nPintasannya tetap disimpan. Anda dapat mengaktifkannya lagi di Pengaturan.",
     ask_show_own_tabs: "Grup Anda disembunyikan di jendela ini. Tampilkan dan tambahkan pintasan di sana?",
     confirm_tab_delete: "Hapus tab \"{name}\"? Pintasan di dalamnya: {count}\n\nTindakan ini tidak dapat dibatalkan.",
+    btn_hide: "Sembunyikan",
+    btn_rename: "Ganti nama",
+    btn_delete: "Hapus",
+    delete_last_tab: "Tab terakhir milik Anda tidak dapat dihapus.",
+    emoji_title: "Pilih Emoji",
+    emoji_none: "Tanpa emoji",
+    emoji_more_hint: "Lainnya: klik kolom emoji lalu tekan Win\u{a0}+\u{a0}.",
 };
