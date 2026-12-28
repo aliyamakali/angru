@@ -153,6 +153,8 @@ pub struct AppConfig {
     pub check_updates: bool,
     pub default_sort: SortMode,
     pub view_mode: ViewMode,
+    /// Before version 0.2.2 these two applied to every group. They still do for groups without
+    /// their own `Sections`.
     pub show_desktop_tab: bool,
     pub desktop_show_all_files: bool,
     pub show_start_menu_tab: bool,

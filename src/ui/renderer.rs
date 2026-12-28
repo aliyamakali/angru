@@ -284,6 +284,7 @@ impl Renderer {
             self.draw_tab_bar(&rt, &brush, palette, ctx);
             self.draw_search_bar(&rt, &brush, palette, ctx);
             self.draw_sub_bar(&rt, &brush, palette, ctx);
+            self.draw_window_buttons(&rt, &brush, palette, ctx);
             self.draw_content(&rt, &brush, palette, icon_cache, ctx);
             self.draw_footer(&rt, &brush, palette, ctx);
 
@@ -299,7 +300,7 @@ impl Renderer {
         rt_ms
     }
 
-    /// Row 1: Browser/folder-style tab strip at the very top + tiny Pin & Settings buttons.
+    /// Row 1: Browser/folder-style tab strip at the very top. Left out when there is a single tab.
     unsafe fn draw_tab_bar(
         &self,
         rt: &ID2D1HwndRenderTarget,
@@ -308,6 +309,9 @@ impl Renderer {
         ctx: &DrawContext<'_>,
     ) {
         let lay = ctx.layout;
+        if lay.tab_bar_rect.h <= 0.0 {
+            return;
+        }
         // Slightly darker strip behind inactive tabs so the active folder tab pops.
         let strip_tint = D2D1_COLOR_F {
             r: 0.0,
@@ -411,7 +415,17 @@ impl Renderer {
             }
         }
 
-        // Tiny Pin & Settings buttons on right of tab bar
+    }
+
+    /// Tiny Pin & Settings buttons, on the right of the tab row or of the toolbar.
+    unsafe fn draw_window_buttons(
+        &self,
+        rt: &ID2D1HwndRenderTarget,
+        brush: &ID2D1SolidColorBrush,
+        p: &Palette,
+        ctx: &DrawContext<'_>,
+    ) {
+        let lay = ctx.layout;
         let pin_bg = if ctx.pinned {
             p.tile_selected
         } else if *ctx.hovered == HitTarget::PinButton {
@@ -544,20 +558,22 @@ impl Renderer {
 
         // Mini '+' add button on the far left of the sort icons
         let add_hov = *ctx.hovered == HitTarget::AddButton;
-        fill_round_rect(
-            rt,
-            brush,
-            lay.add_btn_rect,
-            4.0,
-            if add_hov { p.tile_selected } else { p.pill_bg },
-        );
-        if add_hov {
-            stroke_round_rect(rt, brush, lay.add_btn_rect, 4.0, p.accent, 1.0);
+        if lay.add_btn_rect.w > 0.0 {
+            fill_round_rect(
+                rt,
+                brush,
+                lay.add_btn_rect,
+                4.0,
+                if add_hov { p.tile_selected } else { p.pill_bg },
+            );
+            if add_hov {
+                stroke_round_rect(rt, brush, lay.add_btn_rect, 4.0, p.accent, 1.0);
+            }
+            draw_text(rt, brush, "+", &self.fmt_small, lay.add_btn_rect, p.accent, false);
         }
-        draw_text(rt, brush, "+", &self.fmt_small, lay.add_btn_rect, p.accent, false);
 
-        // Subtle separator between '+' add button and sort icons
-        let add_sep_x = lay.add_btn_rect.right() + 2.0;
+        // Subtle separator before the sort icons
+        let add_sep_x = lay.sort_btns[0].rect.x - 2.0;
         brush.SetColor(&p.divider);
         rt.DrawLine(
             D2D_POINT_2F { x: add_sep_x, y: lay.sub_bar_rect.y + 5.0 },

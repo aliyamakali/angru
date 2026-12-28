@@ -52,9 +52,9 @@ pub const TR: Strings = Strings {
     tile_normal: "Normal",
     tile_large: "Büyük",
     chk_close_on_launch: "Kısayol açılınca pencereyi kapat",
-    chk_show_desktop_tab: "Masaüstü sekmesini göster (tembel yükleme)",
+    chk_show_desktop_tab: "Masaüstü sekmesini göster",
     chk_desktop_show_all: "Masaüstü sekmesinde tüm dosya ve klasörleri göster",
-    chk_show_start_menu_tab: "Başlat Menüsü sekmesini göster (otomatik tara)",
+    chk_show_start_menu_tab: "Başlat Menüsü sekmesini göster",
     chk_dynamic_group_icon: "Görev çubuğu simgesini içindeki kısayollardan oluştur",
     lbl_system_shortcuts: "Köşe sistem kısayolları:",
     sys_this_pc: "Bu Bilgisayar",
@@ -106,6 +106,14 @@ pub const TR: Strings = Strings {
     tooltip_group_switch: "Grup değiştir / yeni grup",
     view_grid: "Izgara Görünümü",
     view_list: "Liste Görünümü",
+    chk_show_own_tabs: "Gruplarımı göster (kendi sekmelerim)",
+    lbl_sections: "Bu grupta görünen bölümler:",
+    sections_note: "Gizlemek hiçbir şeyi silmez. Bölümü yeniden açınca sekmeleriniz, kısayollarınız ve ayarları aynen geri gelir.",
+    sections_keep_one: "En az bir sekme görünür kalmalı.",
+    ctx_hide_tab: "Bu Sekmeyi Gizle",
+    confirm_tab_hide: "\"{name}\" sekmesi gizlensin mi?\n\nKısayolları silinmez. Ayarlar'dan yeniden açabilirsiniz.",
+    ask_show_own_tabs: "Gruplarınız bu pencerede gizli. Gösterilsin ve kısayol oraya eklensin mi?",
+    confirm_tab_delete: "\"{name}\" sekmesi silinsin mi? İçindeki kısayol sayısı: {count}\n\nBu işlem geri alınamaz.",
 };
 
 pub const EN: Strings = Strings {
@@ -160,9 +168,9 @@ pub const EN: Strings = Strings {
     tile_normal: "Normal",
     tile_large: "Large",
     chk_close_on_launch: "Close window after launching shortcut",
-    chk_show_desktop_tab: "Show Desktop tab (lazy-loaded)",
+    chk_show_desktop_tab: "Show Desktop tab",
     chk_desktop_show_all: "Show all files and folders in Desktop tab",
-    chk_show_start_menu_tab: "Show Start Menu tab (auto-scan)",
+    chk_show_start_menu_tab: "Show Start Menu tab",
     chk_dynamic_group_icon: "Build app / taskbar icon from shortcuts inside",
     lbl_system_shortcuts: "Corner system shortcuts:",
     sys_this_pc: "This PC",
@@ -214,6 +222,14 @@ pub const EN: Strings = Strings {
     tooltip_group_switch: "Switch / create group",
     view_grid: "Grid View",
     view_list: "List View",
+    chk_show_own_tabs: "Show my groups (my own tabs)",
+    lbl_sections: "Sections shown in this group:",
+    sections_note: "Hiding deletes nothing. Your tabs, shortcuts and their settings come back when you turn a section on again.",
+    sections_keep_one: "At least one tab must stay visible.",
+    ctx_hide_tab: "Hide This Tab",
+    confirm_tab_hide: "Hide the tab \"{name}\"?\n\nIts shortcuts are kept. You can turn it on again in Settings.",
+    ask_show_own_tabs: "Your groups are hidden in this window. Show them and add the shortcut there?",
+    confirm_tab_delete: "Delete the tab \"{name}\"? Shortcuts in it: {count}\n\nThis cannot be undone.",
 };
 
 pub const DE: Strings = Strings {
@@ -322,6 +338,14 @@ pub const DE: Strings = Strings {
     tooltip_group_switch: "Gruppe wechseln",
     view_grid: "Rasteransicht",
     view_list: "Listenansicht",
+    chk_show_own_tabs: "Meine Gruppen anzeigen (eigene Tabs)",
+    lbl_sections: "Bereiche in dieser Gruppe:",
+    sections_note: "Ausblenden löscht nichts. Ihre Tabs, Verknüpfungen und deren Einstellungen kommen beim Einblenden zurück.",
+    sections_keep_one: "Mindestens ein Tab muss sichtbar bleiben.",
+    ctx_hide_tab: "Diesen Tab ausblenden",
+    confirm_tab_hide: "Tab \"{name}\" ausblenden?\n\nDie Verknüpfungen bleiben erhalten. Sie können ihn in den Einstellungen wieder einschalten.",
+    ask_show_own_tabs: "Ihre Gruppen sind in diesem Fenster ausgeblendet. Einblenden und die Verknüpfung dort hinzufügen?",
+    confirm_tab_delete: "Tab \"{name}\" löschen? Verknüpfungen darin: {count}\n\nDas kann nicht rückgängig gemacht werden.",
 };
 
 pub const FR: Strings = Strings {
@@ -430,6 +454,14 @@ pub const FR: Strings = Strings {
     tooltip_group_switch: "Changer de groupe",
     view_grid: "Vue grille",
     view_list: "Vue liste",
+    chk_show_own_tabs: "Afficher mes groupes (mes onglets)",
+    lbl_sections: "Sections affichées dans ce groupe :",
+    sections_note: "Masquer ne supprime rien. Vos onglets, raccourcis et leurs réglages reviennent quand vous réactivez la section.",
+    sections_keep_one: "Au moins un onglet doit rester visible.",
+    ctx_hide_tab: "Masquer cet onglet",
+    confirm_tab_hide: "Masquer l'onglet « {name} » ?\n\nSes raccourcis sont conservés. Vous pouvez le réactiver dans les paramètres.",
+    ask_show_own_tabs: "Vos groupes sont masqués dans cette fenêtre. Les afficher et y ajouter le raccourci ?",
+    confirm_tab_delete: "Supprimer l'onglet « {name} » ? Raccourcis dans l'onglet : {count}\n\nCette action est irréversible.",
 };
 
 pub const ES: Strings = Strings {
@@ -538,6 +570,14 @@ pub const ES: Strings = Strings {
     tooltip_group_switch: "Cambiar grupo",
     view_grid: "Vista cuadrícula",
     view_list: "Vista lista",
+    chk_show_own_tabs: "Mostrar mis grupos (mis pestañas)",
+    lbl_sections: "Secciones visibles en este grupo:",
+    sections_note: "Ocultar no elimina nada. Sus pestañas, accesos directos y ajustes vuelven al activar de nuevo la sección.",
+    sections_keep_one: "Al menos una pestaña debe seguir visible.",
+    ctx_hide_tab: "Ocultar esta pestaña",
+    confirm_tab_hide: "¿Ocultar la pestaña \"{name}\"?\n\nSus accesos directos se conservan. Puede volver a activarla en Ajustes.",
+    ask_show_own_tabs: "Sus grupos están ocultos en esta ventana. ¿Mostrarlos y añadir allí el acceso directo?",
+    confirm_tab_delete: "¿Eliminar la pestaña \"{name}\"? Accesos directos que contiene: {count}\n\nEsta acción no se puede deshacer.",
 };
 
 pub const PT: Strings = Strings {
@@ -646,6 +686,14 @@ pub const PT: Strings = Strings {
     tooltip_group_switch: "Trocar grupo",
     view_grid: "Grade",
     view_list: "Lista",
+    chk_show_own_tabs: "Mostrar meus grupos (minhas abas)",
+    lbl_sections: "Seções visíveis neste grupo:",
+    sections_note: "Ocultar não exclui nada. Suas abas, atalhos e ajustes voltam quando você reativa a seção.",
+    sections_keep_one: "Pelo menos uma aba deve ficar visível.",
+    ctx_hide_tab: "Ocultar esta aba",
+    confirm_tab_hide: "Ocultar a aba \"{name}\"?\n\nOs atalhos dela são mantidos. Você pode reativá-la nas Configurações.",
+    ask_show_own_tabs: "Seus grupos estão ocultos nesta janela. Mostrá-los e adicionar o atalho lá?",
+    confirm_tab_delete: "Excluir a aba \"{name}\"? Atalhos nela: {count}\n\nEsta ação não pode ser desfeita.",
 };
 
 pub const IT: Strings = Strings {
@@ -754,6 +802,14 @@ pub const IT: Strings = Strings {
     tooltip_group_switch: "Cambia gruppo",
     view_grid: "Griglia",
     view_list: "Elenco",
+    chk_show_own_tabs: "Mostra i miei gruppi (le mie schede)",
+    lbl_sections: "Sezioni visibili in questo gruppo:",
+    sections_note: "Nascondere non elimina nulla. Schede, collegamenti e relative impostazioni tornano quando riattivi la sezione.",
+    sections_keep_one: "Almeno una scheda deve restare visibile.",
+    ctx_hide_tab: "Nascondi questa scheda",
+    confirm_tab_hide: "Nascondere la scheda \"{name}\"?\n\nI collegamenti vengono conservati. Puoi riattivarla nelle Impostazioni.",
+    ask_show_own_tabs: "I tuoi gruppi sono nascosti in questa finestra. Mostrarli e aggiungere lì il collegamento?",
+    confirm_tab_delete: "Eliminare la scheda \"{name}\"? Collegamenti contenuti: {count}\n\nL'operazione non può essere annullata.",
 };
 
 pub const NL: Strings = Strings {
@@ -862,4 +918,12 @@ pub const NL: Strings = Strings {
     tooltip_group_switch: "Groep wisselen",
     view_grid: "Rasterweergave",
     view_list: "Lijstweergave",
+    chk_show_own_tabs: "Mijn groepen tonen (eigen tabbladen)",
+    lbl_sections: "Onderdelen in deze groep:",
+    sections_note: "Verbergen verwijdert niets. Uw tabbladen, snelkoppelingen en instellingen komen terug als u een onderdeel weer inschakelt.",
+    sections_keep_one: "Minstens één tabblad moet zichtbaar blijven.",
+    ctx_hide_tab: "Dit tabblad verbergen",
+    confirm_tab_hide: "Tabblad \"{name}\" verbergen?\n\nDe snelkoppelingen blijven bewaard. U kunt het weer inschakelen via Instellingen.",
+    ask_show_own_tabs: "Uw groepen zijn in dit venster verborgen. Tonen en de snelkoppeling daar toevoegen?",
+    confirm_tab_delete: "Tabblad \"{name}\" verwijderen? Snelkoppelingen erin: {count}\n\nDit kan niet ongedaan worden gemaakt.",
 };

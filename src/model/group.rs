@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::config::{SortMode, TileSize, ViewMode};
+use super::config::{AppConfig, SortMode, TileSize, ViewMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -88,7 +88,20 @@ pub struct TabData {
     pub tile_size: Option<TileSize>,
     pub sort_mode: Option<SortMode>,
     pub show_search: Option<bool>,
+    /// The user hid this tab. Everything in it is kept.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     pub items: Vec<ShortcutItem>,
+}
+
+impl TabData {
+    /// The name with its emoji, as shown on the tab.
+    pub fn label(&self) -> String {
+        match &self.emoji {
+            Some(em) if !em.trim().is_empty() => format!("{} {}", em.trim(), self.name),
+            _ => self.name.clone(),
+        }
+    }
 }
 
 impl Default for TabData {
@@ -101,6 +114,7 @@ impl Default for TabData {
             tile_size: None,
             sort_mode: None,
             show_search: None,
+            hidden: false,
             items: Vec::new(),
         }
     }
@@ -108,6 +122,33 @@ impl Default for TabData {
 
 pub const TAB_ID_DESKTOP: &str = "__desktop__";
 pub const TAB_ID_START_MENU: &str = "__start_menu__";
+
+/// The parts of a group's window the user can turn on and off. Hiding a part changes only this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sections {
+    /// All of the user's own tabs.
+    pub groups: bool,
+    pub desktop: bool,
+    pub start_menu: bool,
+}
+
+impl Default for Sections {
+    fn default() -> Self {
+        Self { groups: true, desktop: true, start_menu: true }
+    }
+}
+
+impl Sections {
+    pub fn any(self) -> bool {
+        self.groups || self.desktop || self.start_menu
+    }
+
+    /// A window without any part would be empty, so a file with all three off shows the groups.
+    fn or_groups(self) -> Self {
+        Self { groups: self.groups || !self.any(), ..self }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -119,6 +160,9 @@ pub struct GroupData {
     pub active_tab_id: Option<String>,
     pub tab_order: Vec<String>,
     pub tabs: Vec<TabData>,
+    /// `None` until the user changes the sections of this group.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sections: Option<Sections>,
 }
 
 impl Default for GroupData {
@@ -131,6 +175,7 @@ impl Default for GroupData {
             active_tab_id: None,
             tab_order: Vec::new(),
             tabs: vec![TabData::default()],
+            sections: None,
         }
     }
 }
@@ -152,47 +197,159 @@ impl GroupData {
                 tile_size: None,
                 sort_mode: None,
                 show_search: None,
+                hidden: false,
                 items: Vec::new(),
             }],
+            sections: None,
         }
     }
 
-    /// Returns visible tab IDs in the user's saved order (with Desktop/Start Menu included when enabled).
-    pub fn ordered_tab_ids(&self, show_desktop: bool, show_start_menu: bool) -> Vec<String> {
-        let mut out: Vec<String> = Vec::with_capacity(self.tabs.len() + 2);
-        let is_valid = |id: &str| -> bool {
-            (id == TAB_ID_DESKTOP && show_desktop)
-                || (id == TAB_ID_START_MENU && show_start_menu)
-                || self.tabs.iter().any(|t| t.id == id)
+    /// The parts this group's window shows. At least one is on.
+    pub fn visible_sections(&self, config: &AppConfig) -> Sections {
+        self.sections
+            .unwrap_or(Sections {
+                groups: true,
+                desktop: config.show_desktop_tab,
+                start_menu: config.show_start_menu_tab,
+            })
+            .or_groups()
+    }
+
+    /// The user's own tabs that are not hidden, in order.
+    pub fn visible_own_tabs(&self) -> Vec<String> {
+        if !self.sections.map_or(true, |s| s.or_groups().groups) {
+            return Vec::new();
+        }
+        let shown = |id: &String| self.tabs.iter().any(|t| &t.id == id && !t.hidden);
+        self.full_tab_order().into_iter().filter(shown).collect()
+    }
+
+    /// False if the switches would leave the window empty.
+    pub fn has_visible_tab(&self, show: Sections) -> bool {
+        show.desktop || show.start_menu || (show.groups && self.tabs.iter().any(|t| !t.hidden))
+    }
+
+    /// The tab a window opens with: the last used one, or the first visible one if that is hidden.
+    pub fn start_tab_id(&self, show: Sections) -> String {
+        let visible = self.ordered_tab_ids(show);
+        let is_visible = |id: &str| visible.iter().any(|v| v == id);
+        let exists = |id: &str| self.full_tab_order().iter().any(|v| v == id);
+        let last = match self.active_tab_id.as_deref() {
+            Some(id) if exists(id) => Some(id),
+            _ => self.tabs.get(self.active_tab_index).map(|t| t.id.as_str()),
         };
-        for id in &self.tab_order {
-            if is_valid(id) && !out.iter().any(|x| x == id) {
-                out.push(id.clone());
+        match last.filter(|id| is_visible(id)) {
+            Some(id) => id.to_string(),
+            None => visible.into_iter().next().unwrap_or_default(),
+        }
+    }
+
+    /// The tab to show after `gone` was hidden or deleted: the next one in `before`, the visible
+    /// tabs until then, or the previous one if it was the last.
+    pub fn neighbor_tab_id(before: &[String], gone: &str) -> Option<String> {
+        let pos = before.iter().position(|id| id == gone)?;
+        before.get(pos + 1).or_else(|| before.get(pos.checked_sub(1)?)).cloned()
+    }
+
+    /// Hides one tab, which may be Desktop or Start Menu. Returns false, and changes nothing, if
+    /// it is not visible or the only visible one.
+    pub fn hide_tab(&mut self, id: &str, config: &AppConfig) -> bool {
+        let mut show = self.visible_sections(config);
+        let visible = self.ordered_tab_ids(show);
+        if visible.len() < 2 || !visible.iter().any(|v| v == id) {
+            return false;
+        }
+        match id {
+            TAB_ID_DESKTOP => show.desktop = false,
+            TAB_ID_START_MENU => show.start_menu = false,
+            _ => {
+                self.tabs.iter_mut().filter(|t| t.id == id).for_each(|t| t.hidden = true);
+                return true;
             }
         }
-        for t in &self.tabs {
-            if !out.iter().any(|x| x == &t.id) {
-                out.push(t.id.clone());
+        self.sections = Some(show);
+        true
+    }
+
+    /// Deletes one of the user's own tabs. The last one cannot be deleted.
+    pub fn delete_tab(&mut self, id: &str, config: &AppConfig) -> bool {
+        if self.tabs.len() < 2 || !self.tabs.iter().any(|t| t.id == id) {
+            return false;
+        }
+        self.tabs.retain(|t| t.id != id);
+        self.tab_order.retain(|x| x != id);
+        self.active_tab_index = self.active_tab_index.min(self.tabs.len() - 1);
+        self.keep_one_visible(config);
+        true
+    }
+
+    /// Turns the user's own tabs on, and shows one of them if all are hidden.
+    pub fn show_own_tabs(&mut self, config: &AppConfig) {
+        self.sections = Some(Sections { groups: true, ..self.visible_sections(config) });
+        if self.visible_own_tabs().is_empty() {
+            let idx = self.active_tab_index.min(self.tabs.len().saturating_sub(1));
+            if let Some(tab) = self.tabs.get_mut(idx) {
+                tab.hidden = false;
             }
         }
-        if show_desktop && !out.iter().any(|x| x == TAB_ID_DESKTOP) {
-            out.push(TAB_ID_DESKTOP.to_string());
+    }
+
+    /// Shows the first own tab if nothing else is visible, e.g. in a file edited by hand.
+    pub fn keep_one_visible(&mut self, config: &AppConfig) {
+        let show = self.visible_sections(config);
+        if !self.has_visible_tab(show) {
+            let first = self.ordered_tab_ids(show);
+            self.tabs.iter_mut().filter(|t| first.contains(&t.id)).for_each(|t| t.hidden = false);
         }
-        if show_start_menu && !out.iter().any(|x| x == TAB_ID_START_MENU) {
-            out.push(TAB_ID_START_MENU.to_string());
+    }
+
+    /// Takes over which sections and tabs are hidden, and nothing else.
+    pub fn copy_visibility(&mut self, from: &GroupData) {
+        self.sections = from.sections;
+        for tab in &mut self.tabs {
+            if let Some(src) = from.tabs.iter().find(|t| t.id == tab.id) {
+                tab.hidden = src.hidden;
+            }
+        }
+    }
+
+    /// All tab IDs in the user's saved order, hidden ones included.
+    fn full_tab_order(&self) -> Vec<String> {
+        let known = |id: &str| {
+            id == TAB_ID_DESKTOP || id == TAB_ID_START_MENU || self.tabs.iter().any(|t| t.id == id)
+        };
+        let own = self.tabs.iter().map(|t| t.id.as_str());
+        let mut out: Vec<String> = Vec::with_capacity(self.tabs.len() + 2);
+        for id in self.tab_order.iter().map(String::as_str).filter(|id| known(id)).chain(own).chain([TAB_ID_DESKTOP, TAB_ID_START_MENU]) {
+            if !out.iter().any(|x| x == id) {
+                out.push(id.to_string());
+            }
         }
         out
     }
 
-    /// Moves tab `from_id` to the position of `to_id` in the persisted tab order.
-    pub fn reorder_tab_by_id(
-        &mut self,
-        from_id: &str,
-        to_id: &str,
-        show_desktop: bool,
-        show_start_menu: bool,
-    ) -> bool {
-        let mut order = self.ordered_tab_ids(show_desktop, show_start_menu);
+    /// Returns visible tab IDs in the user's saved order. Never empty for a group with a tab: if
+    /// a file has everything hidden, the first own tab is shown.
+    pub fn ordered_tab_ids(&self, show: Sections) -> Vec<String> {
+        let mut out = self.full_tab_order();
+        let own = |id: &String| self.tabs.iter().find(|t| &t.id == id);
+        if !self.has_visible_tab(show) {
+            out.retain(|id| own(id).is_some());
+            out.truncate(1);
+            return out;
+        }
+        out.retain(|id| match id.as_str() {
+            TAB_ID_DESKTOP => show.desktop,
+            TAB_ID_START_MENU => show.start_menu,
+            _ => show.groups && own(id).is_some_and(|t| !t.hidden),
+        });
+        out
+    }
+
+    /// Moves tab `from_id` to the position of `to_id` in the persisted tab order. Hidden tabs keep
+    /// their place in it.
+    pub fn reorder_tab_by_id(&mut self, from_id: &str, to_id: &str) -> bool {
+        let mut order = self.full_tab_order();
         let Some(from_idx) = order.iter().position(|id| id == from_id) else {
             return false;
         };
@@ -218,6 +375,7 @@ impl GroupData {
                 tile_size: None,
                 sort_mode: None,
                 show_search: None,
+                hidden: false,
                 items: Vec::new(),
             });
             self.active_tab_index = 0;
@@ -242,12 +400,12 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(
-            g.ordered_tab_ids(true, true),
+            g.ordered_tab_ids(Sections::default()),
             vec!["general", "work", TAB_ID_DESKTOP, TAB_ID_START_MENU]
         );
-        assert!(g.reorder_tab_by_id(TAB_ID_START_MENU, "general", true, true));
+        assert!(g.reorder_tab_by_id(TAB_ID_START_MENU, "general"));
         assert_eq!(
-            g.ordered_tab_ids(true, true),
+            g.ordered_tab_ids(Sections::default()),
             vec![TAB_ID_START_MENU, "general", "work", TAB_ID_DESKTOP]
         );
         g.active_tab_id = Some(TAB_ID_START_MENU.to_string());
@@ -255,8 +413,200 @@ mod tests {
         let parsed: GroupData = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(parsed.active_tab_id.as_deref(), Some(TAB_ID_START_MENU));
         assert_eq!(
-            parsed.ordered_tab_ids(true, true),
+            parsed.ordered_tab_ids(Sections::default()),
             vec![TAB_ID_START_MENU, "general", "work", TAB_ID_DESKTOP]
         );
+    }
+
+    fn two_tabs() -> GroupData {
+        let mut g = GroupData::new_with_default_tab("main".into(), "ANGRU".into(), "Genel".into());
+        g.tabs.push(TabData { id: "work".into(), name: "Work".into(), ..Default::default() });
+        g.tab_order = [TAB_ID_DESKTOP, "work", TAB_ID_START_MENU, "general"].map(String::from).into();
+        g
+    }
+
+    #[test]
+    fn every_combination_of_sections() {
+        let config = AppConfig::default();
+        let mut g = two_tabs();
+        for bits in 0..8u8 {
+            let set = Sections { groups: bits & 1 != 0, desktop: bits & 2 != 0, start_menu: bits & 4 != 0 };
+            g.sections = Some(set);
+            let show = g.visible_sections(&config);
+            let expected = if bits == 0 { Sections { groups: true, ..set } } else { set };
+            assert_eq!(show, expected, "all off shows the groups");
+            assert_eq!(!g.visible_own_tabs().is_empty(), show.groups);
+
+            let ids = g.ordered_tab_ids(show);
+            assert_eq!(ids.contains(&"work".to_string()), show.groups);
+            assert_eq!(ids.contains(&"general".to_string()), show.groups);
+            assert_eq!(ids.contains(&TAB_ID_DESKTOP.to_string()), show.desktop);
+            assert_eq!(ids.contains(&TAB_ID_START_MENU.to_string()), show.start_menu);
+
+            // The start tab is always visible, so a hidden section is never opened or scanned.
+            for last in ["general", "work", TAB_ID_DESKTOP, TAB_ID_START_MENU, "deleted"] {
+                g.active_tab_id = Some(last.to_string());
+                let start = g.start_tab_id(show);
+                assert!(ids.contains(&start), "{bits} {last} {start}");
+                if ids.iter().any(|id| id == last) {
+                    assert_eq!(start, last);
+                } else if last != "deleted" {
+                    assert_eq!(start, ids[0], "first visible tab");
+                }
+            }
+            g.active_tab_id = None;
+            assert_eq!(g.start_tab_id(show), if show.groups { "general" } else { ids[0].as_str() });
+        }
+    }
+
+    #[test]
+    fn hiding_and_showing_changes_only_the_switch() {
+        let mut g = two_tabs();
+        g.active_tab_id = Some(TAB_ID_DESKTOP.to_string());
+        let before = serde_json::to_string(&g).expect("json");
+        assert!(!before.contains("sections"), "not written until the user changes it");
+
+        g.sections = Some(Sections { groups: false, desktop: false, start_menu: true });
+        let hidden: GroupData =
+            serde_json::from_str(&serde_json::to_string(&g).expect("json")).expect("group");
+        assert_eq!(hidden.ordered_tab_ids(hidden.sections.unwrap()), [TAB_ID_START_MENU]);
+
+        let mut shown = hidden;
+        shown.sections = Some(Sections::default());
+        assert_eq!(shown.start_tab_id(Sections::default()), TAB_ID_DESKTOP);
+        shown.sections = None;
+        assert_eq!(serde_json::to_string(&shown).expect("json"), before);
+    }
+
+    #[test]
+    fn hidden_tabs_keep_their_place_when_others_are_moved() {
+        let mut g = two_tabs();
+        g.sections = Some(Sections { desktop: false, start_menu: false, ..Default::default() });
+        assert!(g.reorder_tab_by_id("general", "work"));
+        assert_eq!(g.ordered_tab_ids(g.sections.unwrap()), ["general", "work"]);
+        assert_eq!(
+            g.ordered_tab_ids(Sections::default()),
+            [TAB_ID_DESKTOP, "general", "work", TAB_ID_START_MENU]
+        );
+    }
+
+    #[test]
+    fn older_files_use_the_switches_of_all_groups() {
+        let old: GroupData =
+            serde_json::from_str(r#"{"id":"main","name":"ANGRU","tabs":[{"id":"a","name":"A"}]}"#).expect("group");
+        assert_eq!(old.visible_sections(&AppConfig::default()), Sections::default());
+        let config: AppConfig = serde_json::from_str(r#"{"show_desktop_tab":false}"#).expect("config");
+        let show = old.visible_sections(&config);
+        assert_eq!(show, Sections { desktop: false, ..Default::default() });
+
+        // A group with its own switches no longer follows them.
+        let own = GroupData { sections: Some(Sections::default()), ..old };
+        assert_eq!(own.visible_sections(&config), Sections::default());
+    }
+
+    #[test]
+    fn single_tabs_can_be_hidden_and_shown_again() {
+        let mut g = two_tabs();
+        g.tabs[1].items.push(ShortcutItem { name: "Word".into(), ..Default::default() });
+        g.tabs[1].view_mode = Some(ViewMode::List);
+        let before = serde_json::to_string(&g).expect("json");
+        assert!(!before.contains("hidden"), "older versions and files do not know the field");
+
+        g.tabs[1].hidden = true;
+        let mut g: GroupData = serde_json::from_str(&serde_json::to_string(&g).expect("json")).expect("group");
+        let all = Sections::default();
+        assert_eq!(g.ordered_tab_ids(all), [TAB_ID_DESKTOP, TAB_ID_START_MENU, "general"]);
+        assert_eq!(g.visible_own_tabs(), ["general"]);
+        g.active_tab_id = Some("work".into());
+        assert_eq!(g.start_tab_id(all), TAB_ID_DESKTOP, "a hidden tab is not opened");
+
+        g.active_tab_id = None;
+        g.tabs[1].hidden = false;
+        assert_eq!(serde_json::to_string(&g).expect("json"), before);
+    }
+
+    #[test]
+    fn at_least_one_tab_stays_visible() {
+        let mut g = two_tabs();
+        let only_groups = Sections { groups: true, desktop: false, start_menu: false };
+        g.tabs[0].hidden = true;
+        assert!(g.has_visible_tab(only_groups));
+        g.tabs[1].hidden = true;
+        assert!(!g.has_visible_tab(only_groups), "the last tab cannot be hidden");
+        assert!(g.has_visible_tab(Sections { desktop: true, ..only_groups }));
+        assert!(!g.has_visible_tab(Sections { groups: false, ..only_groups }));
+
+        // A file edited by hand can still say so. The window shows the first own tab.
+        g.sections = Some(only_groups);
+        assert_eq!(g.ordered_tab_ids(only_groups), ["work"]);
+        assert_eq!(g.start_tab_id(only_groups), "work");
+
+        // A new tab is visible, whatever else is hidden.
+        g.tabs.push(TabData { id: "new".into(), ..Default::default() });
+        assert_eq!(g.ordered_tab_ids(only_groups), ["new"]);
+    }
+
+    #[test]
+    fn closing_tabs_one_by_one_stops_at_the_last() {
+        let config = AppConfig::default();
+        let mut g = two_tabs();
+        assert!(!g.hide_tab("unknown", &config));
+        assert_eq!(g.sections, None);
+        for id in [TAB_ID_DESKTOP, "work", TAB_ID_START_MENU] {
+            assert!(g.hide_tab(id, &config), "{id}");
+            assert!(!g.hide_tab(id, &config), "already hidden");
+        }
+        assert_eq!(g.ordered_tab_ids(g.visible_sections(&config)), ["general"]);
+        assert!(!g.hide_tab("general", &config));
+        assert!(!g.tabs[0].hidden);
+
+        // Also when the last one is not an own tab.
+        let mut g = two_tabs();
+        for id in ["general", "work", TAB_ID_START_MENU] {
+            assert!(g.hide_tab(id, &config), "{id}");
+        }
+        assert!(!g.hide_tab(TAB_ID_DESKTOP, &config));
+        assert!(g.visible_own_tabs().is_empty(), "nothing can be added to a hidden tab");
+
+        // After asking the user, their tabs are shown again.
+        g.active_tab_index = 1;
+        g.show_own_tabs(&config);
+        assert_eq!(g.visible_own_tabs(), ["work"]);
+        g.sections = Some(Sections { groups: false, ..Default::default() });
+        g.show_own_tabs(&config);
+        assert_eq!(g.visible_own_tabs(), ["work"]);
+    }
+
+    #[test]
+    fn deleting_the_only_visible_tab_shows_another_one() {
+        let config = AppConfig { show_desktop_tab: false, show_start_menu_tab: false, ..Default::default() };
+        let mut g = two_tabs();
+        g.tabs[0].hidden = true;
+        assert!(g.delete_tab("work", &config));
+        assert_eq!(g.visible_own_tabs(), ["general"]);
+        assert!(!g.delete_tab("general", &config));
+    }
+
+    #[test]
+    fn the_nearest_tab_follows_a_hidden_one() {
+        let ids = ["a", "b", "c"].map(String::from);
+        let next = |gone: &str| GroupData::neighbor_tab_id(&ids, gone);
+        assert_eq!(next("a").as_deref(), Some("b"));
+        assert_eq!(next("b").as_deref(), Some("c"));
+        assert_eq!(next("c").as_deref(), Some("b"));
+        assert_eq!(next("x"), None);
+        assert_eq!(GroupData::neighbor_tab_id(&ids[..1], "a"), None);
+    }
+
+    #[test]
+    fn settings_copy_only_what_is_hidden() {
+        let mut g = two_tabs();
+        let mut edited = g.clone();
+        edited.tabs[0].hidden = true;
+        edited.tabs[0].name = "other".into();
+        edited.sections = Some(Sections { desktop: false, ..Default::default() });
+        g.copy_visibility(&edited);
+        assert!(g.tabs[0].hidden && !g.tabs[1].hidden);
+        assert_eq!((g.tabs[0].name.as_str(), g.sections), ("Genel", edited.sections));
     }
 }

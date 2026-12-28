@@ -8,6 +8,13 @@ use windows::Win32::Graphics::Gdi::{
     MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::{
+    InitCommonControlsEx, ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, LVCF_WIDTH, LVCOLUMNW, LVIF_STATE,
+    LVIF_TEXT, LVIS_STATEIMAGEMASK, LVITEMW, LVM_DELETEALLITEMS, LVM_GETITEMSTATE, LVM_INSERTCOLUMNW,
+    LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMSTATE, LVN_ITEMCHANGED,
+    LVS_EX_CHECKBOXES, LVS_EX_FULLROWSELECT, LVS_NOCOLUMNHEADER, LVS_REPORT, LVS_SHOWSELALWAYS,
+    LVS_SINGLESEL, NMHDR, NMLISTVIEW,
+};
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -17,10 +24,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
     TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON,
     BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
-    CW_USEDEFAULT, ES_AUTOHSCROLL, GWLP_USERDATA, HMENU, HWND_TOPMOST, IDC_ARROW, IDYES, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
+    CW_USEDEFAULT, ES_AUTOHSCROLL, GWLP_USERDATA, HMENU, HWND_TOPMOST, IDC_ARROW, IDOK, IDYES, MB_DEFBUTTON2,
+    MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, MB_TOPMOST,
     MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MSG,
     SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-    WM_COMMAND, WM_CREATE, WM_DESTROY, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME,
+    WM_COMMAND, WM_CREATE, WM_DESTROY, WM_NOTIFY, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME,
     WS_EX_TOPMOST, WS_GROUP, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
@@ -29,7 +37,7 @@ use crate::icons::composite::rebuild_group_ico;
 use crate::icons::IconCache;
 use crate::model::storage::fold_for_search;
 use crate::model::{
-    AppConfig, DataPaths, IconSpec, ItemKind, ShortcutItem, SortMode, StorageIssue,
+    AppConfig, DataPaths, GroupData, IconSpec, ItemKind, Sections, ShortcutItem, SortMode, StorageIssue,
     SystemShortcutKind, ThemeMode, TileSize,
 };
 use crate::platform::apps::{scan_installed_shortcuts, InstalledAppEntry};
@@ -46,6 +54,7 @@ const QUICK_EMOJIS: &[&str] = &["🚀", "⚡", "📁", "🌐", "💻", "🎮", "
 const WM_SETFONT: u32 = 0x0030;
 const BST_CHECKED: usize = 1;
 const BST_UNCHECKED: usize = 0;
+const CBN_SELCHANGE: u16 = 1;
 const EN_CHANGE: u16 = 0x0300;
 const LBN_DBLCLK: u16 = 2;
 const LB_ADDSTRING: u32 = 0x0180;
@@ -268,6 +277,29 @@ fn message_box(owner: HWND, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_R
             style | MB_TOPMOST | MB_SETFOREGROUND,
         )
     }
+}
+
+/// Asks before a tab is closed. Enter confirms, Esc cancels.
+pub fn confirm_tab_hide(owner: HWND, strings: &Strings, name: &str) -> bool {
+    let text = strings.confirm_tab_hide.replace("{name}", name);
+    message_box(owner, &text, MB_OKCANCEL | MB_ICONQUESTION) == IDOK
+}
+
+pub fn confirm_tab_delete(owner: HWND, strings: &Strings, name: &str, items: usize) -> bool {
+    let text = strings
+        .confirm_tab_delete
+        .replace("{count}", &items.to_string())
+        .replace("{name}", name);
+    message_box(owner, &text, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
+}
+
+pub fn explain_last_tab(owner: HWND, strings: &Strings) {
+    message_box(owner, strings.sections_keep_one, MB_OK | MB_ICONINFORMATION);
+}
+
+/// Asked when a shortcut is added while the user's own tabs are hidden.
+pub fn ask_show_own_tabs(owner: HWND, strings: &Strings) -> bool {
+    message_box(owner, strings.ask_show_own_tabs, MB_YESNO | MB_ICONQUESTION) == IDYES
 }
 
 /// Asks before downloading anything. `owner` receives `WM_APP_UPDATE` when it is done.
@@ -954,8 +986,13 @@ unsafe extern "system" fn edit_dlg_proc(
 
 pub struct SettingsResult {
     pub config: AppConfig,
+    /// Groups in which sections or tabs were turned on or off.
+    pub changed_groups: Vec<GroupData>,
     pub switch_to_group: Option<String>,
 }
+
+/// Client size at 100%. Two columns, so that it also fits a 1366 x 768 screen at 150%.
+const SETTINGS_SIZE: (i32, i32) = (860, 418);
 
 struct SettingsDlgState {
     lang_combo: HWND,
@@ -963,6 +1000,9 @@ struct SettingsDlgState {
     sort_combo: HWND,
     tile_combo: HWND,
     chk_close: HWND,
+    chk_own_tabs: HWND,
+    tab_list: HWND,
+    note: HWND,
     chk_desktop: HWND,
     chk_desktop_all: HWND,
     chk_start_menu: HWND,
@@ -972,6 +1012,10 @@ struct SettingsDlgState {
     chk_sys: [HWND; 6],
     groups_combo: HWND,
     groups: Vec<(String, String)>,
+    /// Groups shown so far: as they are saved, and as set in the dialog.
+    edited: Vec<(GroupData, GroupData)>,
+    /// The switches are being set by the dialog and not by the user.
+    filling: bool,
     active_group_id: String,
     paths: DataPaths,
     strings: &'static Strings,
@@ -996,7 +1040,7 @@ pub fn show_settings_dialog(
 
         let ex_style = WS_EX_TOPMOST | WS_EX_DLGMODALFRAME;
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-        let (win_w, win_h) = window_size_for_client(436, 546, style, ex_style, dpi);
+        let (win_w, win_h) = window_size_for_client(SETTINGS_SIZE.0, SETTINGS_SIZE.1, style, ex_style, dpi);
 
         let title_w = to_wide_null(&format!("{} (v{CURRENT_VERSION})", strings.settings_title));
         let dlg = CreateWindowExW(
@@ -1071,23 +1115,14 @@ pub fn show_settings_dialog(
         let chk_close = ctrl(dlg, hinst, "BUTTON", strings.chk_close_on_launch, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 146, 404, 22, 410, font, s);
         SendMessageW(chk_close, BM_SETCHECK, WPARAM(if config.close_on_launch { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
 
-        let chk_desktop = ctrl(dlg, hinst, "BUTTON", strings.chk_show_desktop_tab, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 172, 404, 22, 411, font, s);
-        SendMessageW(chk_desktop, BM_SETCHECK, WPARAM(if config.show_desktop_tab { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
-
-        let chk_desktop_all = ctrl(dlg, hinst, "BUTTON", strings.chk_desktop_show_all, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 32, 198, 388, 22, 413, font, s);
-        SendMessageW(chk_desktop_all, BM_SETCHECK, WPARAM(if config.desktop_show_all_files { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
-
-        let chk_start_menu = ctrl(dlg, hinst, "BUTTON", strings.chk_show_start_menu_tab, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 224, 404, 22, 412, font, s);
-        SendMessageW(chk_start_menu, BM_SETCHECK, WPARAM(if config.show_start_menu_tab { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
-
-        let chk_dynamic_icon = ctrl(dlg, hinst, "BUTTON", strings.chk_dynamic_group_icon, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 250, 404, 22, 414, font, s);
+        let chk_dynamic_icon = ctrl(dlg, hinst, "BUTTON", strings.chk_dynamic_group_icon, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 172, 404, 22, 414, font, s);
         SendMessageW(chk_dynamic_icon, BM_SETCHECK, WPARAM(if config.dynamic_group_icon { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
 
-        let chk_updates = ctrl(dlg, hinst, "BUTTON", strings.chk_check_updates, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 276, 294, 22, 415, font, s);
+        let chk_updates = ctrl(dlg, hinst, "BUTTON", strings.chk_check_updates, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, 16, 198, 294, 22, 415, font, s);
         SendMessageW(chk_updates, BM_SETCHECK, WPARAM(if config.check_updates { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_check_now, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 314, 274, 106, 26, 443, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_check_now, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 314, 196, 106, 26, 443, font, s);
 
-        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_system_shortcuts, 0, 16, 306, 340, 20, 0, font, s);
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_system_shortcuts, 0, 16, 236, 340, 20, 0, font, s);
         let mut chk_sys = [HWND::default(); 6];
         for (i, kind) in SystemShortcutKind::ALL.iter().enumerate() {
             let col = (i % 2) as i32;
@@ -1100,7 +1135,7 @@ pub fn show_settings_dialog(
                 &lbl,
                 WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
                 22 + col * 200,
-                326 + row * 24,
+                258 + row * 24,
                 195,
                 22,
                 420 + i,
@@ -1121,8 +1156,8 @@ pub fn show_settings_dialog(
         }
 
         // Taskbar Groups section
-        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_groups, 0, 16, 406, 340, 20, 0, font, s);
-        let groups_combo = ctrl(dlg, hinst, "COMBOBOX", "", cb_style, 16, 428, 404, 150, 430, font, s);
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_groups, 0, 444, 18, 400, 20, 0, font, s);
+        let groups_combo = ctrl(dlg, hinst, "COMBOBOX", "", cb_style, 444, 40, 400, 150, 430, font, s);
         let groups = paths.list_groups();
         let mut grp_sel = 0usize;
         for (i, (gid, gname)) in groups.iter().enumerate() {
@@ -1133,12 +1168,37 @@ pub fn show_settings_dialog(
         }
         SendMessageW(groups_combo, CB_SETCURSEL, WPARAM(grp_sel), LPARAM(0));
 
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_new_group, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 16, 462, 128, 28, 440, font, s);
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_create_shortcut, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 150, 462, 134, 28, 441, font, s);
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_open_shortcuts, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 290, 462, 130, 28, 442, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_new_group, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 444, 74, 126, 28, 440, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_create_shortcut, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 576, 74, 132, 28, 441, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_open_shortcuts, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 714, 74, 130, 28, 442, font, s);
 
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_save, WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 248, 506, 82, 28, 1, font, s);
-        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_cancel, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 338, 506, 82, 28, 2, font, s);
+        // Sections of the chosen group
+        let check = WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32;
+        let _ = ctrl(dlg, hinst, "STATIC", strings.lbl_sections, 0, 444, 116, 400, 20, 0, font, s);
+        let chk_own_tabs = ctrl(dlg, hinst, "BUTTON", strings.chk_show_own_tabs, check, 444, 138, 400, 22, 416, font, s);
+        let _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+            dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+            dwICC: ICC_LISTVIEW_CLASSES,
+        });
+        let list_style = WS_TABSTOP.0
+            | WS_BORDER_FLAG
+            | LVS_REPORT
+            | LVS_NOCOLUMNHEADER
+            | LVS_SINGLESEL
+            | LVS_SHOWSELALWAYS;
+        let tab_list = ctrl(dlg, hinst, "SysListView32", "", list_style, 462, 162, 382, 86, 417, font, s);
+        let list_ex = LPARAM((LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT) as isize);
+        SendMessageW(tab_list, LVM_SETEXTENDEDLISTVIEWSTYLE, WPARAM(0), list_ex);
+        let column = LVCOLUMNW { mask: LVCF_WIDTH, cx: scale_px(356, s), ..Default::default() };
+        SendMessageW(tab_list, LVM_INSERTCOLUMNW, WPARAM(0), LPARAM(&column as *const _ as isize));
+        let chk_desktop = ctrl(dlg, hinst, "BUTTON", strings.chk_show_desktop_tab, check, 444, 254, 400, 22, 411, font, s);
+        let chk_desktop_all = ctrl(dlg, hinst, "BUTTON", strings.chk_desktop_show_all, check, 462, 278, 382, 22, 413, font, s);
+        set_checked(chk_desktop_all, config.desktop_show_all_files);
+        let chk_start_menu = ctrl(dlg, hinst, "BUTTON", strings.chk_show_start_menu_tab, check, 444, 302, 400, 22, 412, font, s);
+        let note = ctrl(dlg, hinst, "STATIC", strings.sections_note, 0, 444, 328, 400, 44, 0, font, s);
+
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_save, WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, 672, 378, 82, 28, 1, font, s);
+        let _ = ctrl(dlg, hinst, "BUTTON", strings.btn_cancel, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 762, 378, 82, 28, 2, font, s);
 
         let mut state = SettingsDlgState {
             lang_combo,
@@ -1146,6 +1206,9 @@ pub fn show_settings_dialog(
             sort_combo,
             tile_combo,
             chk_close,
+            chk_own_tabs,
+            tab_list,
+            note,
             chk_desktop,
             chk_desktop_all,
             chk_start_menu,
@@ -1155,6 +1218,8 @@ pub fn show_settings_dialog(
             chk_sys,
             groups_combo,
             groups,
+            edited: Vec::new(),
+            filling: false,
             active_group_id: active_group_id.to_string(),
             paths: paths.clone(),
             strings,
@@ -1162,6 +1227,7 @@ pub fn show_settings_dialog(
             accepted: false,
             switch_to_group: None,
         };
+        state.fill_sections();
         SetWindowLongPtrW(dlg, GWLP_USERDATA, &mut state as *mut _ as isize);
         center_on_owner(dlg, owner, win_w, win_h);
         run_modal_loop(owner, dlg);
@@ -1169,12 +1235,130 @@ pub fn show_settings_dialog(
 
         if state.accepted || state.switch_to_group.is_some() {
             Some(SettingsResult {
+                changed_groups: if state.accepted { state.changed_groups() } else { Vec::new() },
                 config: state.config,
                 switch_to_group: state.switch_to_group,
             })
         } else {
             None
         }
+    }
+}
+
+unsafe fn set_checked(hwnd: HWND, on: bool) {
+    SendMessageW(hwnd, BM_SETCHECK, WPARAM(if on { BST_CHECKED } else { BST_UNCHECKED }), LPARAM(0));
+}
+
+unsafe fn is_checked(hwnd: HWND) -> bool {
+    SendMessageW(hwnd, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED
+}
+
+/// State image 1 is an empty box, 2 a checked one.
+fn check_state(on: bool) -> LVITEMW {
+    LVITEMW {
+        state: windows::Win32::UI::Controls::LIST_VIEW_ITEM_STATE_FLAGS(if on { 2 << 12 } else { 1 << 12 }),
+        stateMask: LVIS_STATEIMAGEMASK,
+        ..Default::default()
+    }
+}
+
+impl SettingsDlgState {
+    /// The group chosen in the combo box, as saved and as set in the dialog.
+    unsafe fn shown_group(&mut self) -> Option<&mut (GroupData, GroupData)> {
+        let sel = SendMessageW(self.groups_combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
+        let id = &self.groups.get(usize::try_from(sel).ok()?)?.0;
+        let pos = match self.edited.iter().position(|(g, _)| &g.id == id) {
+            Some(pos) => pos,
+            None => {
+                let group = self.paths.load_group(id, self.strings.tab_general);
+                self.edited.push((group.clone(), group));
+                self.edited.len() - 1
+            }
+        };
+        self.edited.get_mut(pos)
+    }
+
+    /// Shows the switches of the chosen group.
+    unsafe fn fill_sections(&mut self) {
+        let Some((_, group)) = self.shown_group() else {
+            return;
+        };
+        let group = group.clone();
+        let show = group.visible_sections(&self.config);
+        self.filling = true;
+        set_checked(self.chk_own_tabs, show.groups);
+        set_checked(self.chk_desktop, show.desktop);
+        set_checked(self.chk_start_menu, show.start_menu);
+        SendMessageW(self.tab_list, LVM_DELETEALLITEMS, WPARAM(0), LPARAM(0));
+        for (i, tab) in group.tabs.iter().enumerate() {
+            let mut text = to_wide_null(&tab.label());
+            let item = LVITEMW {
+                mask: LVIF_TEXT,
+                iItem: i as i32,
+                pszText: windows::core::PWSTR(text.as_mut_ptr()),
+                ..Default::default()
+            };
+            SendMessageW(self.tab_list, LVM_INSERTITEMW, WPARAM(0), LPARAM(&item as *const _ as isize));
+            self.check_tab(i, !tab.hidden);
+        }
+        self.filling = false;
+        self.show_dependent(show);
+        self.set_note(self.strings.sections_note);
+    }
+
+    unsafe fn check_tab(&self, i: usize, on: bool) {
+        let item = LVITEMW { mask: LVIF_STATE, ..check_state(on) };
+        SendMessageW(self.tab_list, LVM_SETITEMSTATE, WPARAM(i), LPARAM(&item as *const _ as isize));
+    }
+
+    unsafe fn is_tab_checked(&self, i: usize) -> bool {
+        let mask = WPARAM(i);
+        SendMessageW(self.tab_list, LVM_GETITEMSTATE, mask, LPARAM(LVIS_STATEIMAGEMASK.0 as isize)).0 >> 12 == 2
+    }
+
+    unsafe fn show_dependent(&self, show: Sections) {
+        let _ = EnableWindow(self.tab_list, show.groups);
+        let _ = EnableWindow(self.chk_desktop_all, show.desktop);
+    }
+
+    unsafe fn set_note(&self, text: &str) {
+        let w = to_wide_null(text);
+        let _ = SetWindowTextW(self.note, PCWSTR(w.as_ptr()));
+    }
+
+    /// Takes over a switch the user changed, or sets it back if nothing would be left.
+    unsafe fn read_sections(&mut self) {
+        let show = Sections {
+            groups: is_checked(self.chk_own_tabs),
+            desktop: is_checked(self.chk_desktop),
+            start_menu: is_checked(self.chk_start_menu),
+        };
+        let Some((_, group)) = self.shown_group() else {
+            return;
+        };
+        let mut next = group.clone();
+        next.sections = Some(show);
+        for (i, tab) in next.tabs.iter_mut().enumerate() {
+            tab.hidden = !self.is_tab_checked(i);
+        }
+        if !next.has_visible_tab(show) {
+            self.fill_sections();
+            self.set_note(self.strings.sections_keep_one);
+            return;
+        }
+        if let Some((_, group)) = self.shown_group() {
+            *group = next;
+        }
+        self.show_dependent(show);
+        self.set_note(self.strings.sections_note);
+    }
+
+    fn changed_groups(&self) -> Vec<GroupData> {
+        let look = |g: &GroupData| {
+            let hidden: Vec<bool> = g.tabs.iter().map(|t| t.hidden).collect();
+            (g.visible_sections(&self.config), hidden)
+        };
+        self.edited.iter().filter(|(old, new)| look(old) != look(new)).map(|(_, new)| new.clone()).collect()
     }
 }
 
@@ -1222,6 +1406,7 @@ unsafe extern "system" fn settings_dlg_proc(
                         }
                         SendMessageW(st.groups_combo, CB_SETCURSEL, WPARAM(sel), LPARAM(0));
                         st.switch_to_group = Some(slug);
+                        st.fill_sections();
                     }
                     return LRESULT(0);
                 } else if id == 441 {
@@ -1270,6 +1455,12 @@ unsafe extern "system" fn settings_dlg_proc(
                     let _ = std::fs::create_dir_all(&st.paths.shortcuts_dir);
                     open_folder(&st.paths.shortcuts_dir);
                     return LRESULT(0);
+                } else if matches!(id, 411 | 412 | 416) {
+                    st.read_sections();
+                    return LRESULT(0);
+                } else if id == 430 && (wparam.0 >> 16) as u16 == CBN_SELCHANGE {
+                    st.fill_sections();
+                    return LRESULT(0);
                 } else if id == 443 {
                     st.updater.start_manual_check(hwnd);
                     return LRESULT(0);
@@ -1302,12 +1493,8 @@ unsafe extern "system" fn settings_dlg_proc(
                     };
                     st.config.close_on_launch =
                         SendMessageW(st.chk_close, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
-                    st.config.show_desktop_tab =
-                        SendMessageW(st.chk_desktop, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
                     st.config.desktop_show_all_files =
                         SendMessageW(st.chk_desktop_all, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
-                    st.config.show_start_menu_tab =
-                        SendMessageW(st.chk_start_menu, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
                     st.config.dynamic_group_icon =
                         SendMessageW(st.chk_dynamic_icon, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 as usize == BST_CHECKED;
 
@@ -1338,6 +1525,19 @@ unsafe extern "system" fn settings_dlg_proc(
                     let _ = DestroyWindow(hwnd);
                     return LRESULT(0);
                 }
+            }
+        }
+        WM_NOTIFY => {
+            let hdr = lparam.0 as *const NMHDR;
+            if !ptr.is_null() && !hdr.is_null() && (*hdr).idFrom == 417 && (*hdr).code == LVN_ITEMCHANGED {
+                // Other changes, such as the selection, also arrive here.
+                let change = &*(lparam.0 as *const NMLISTVIEW);
+                let was = change.uOldState & LVIS_STATEIMAGEMASK.0;
+                let now = change.uNewState & LVIS_STATEIMAGEMASK.0;
+                if !(*ptr).filling && was != 0 && was != now {
+                    (*ptr).read_sections();
+                }
+                return LRESULT(0);
             }
         }
         WM_APP_UPDATE => {
@@ -1402,6 +1602,18 @@ mod tests {
             let mut msg = MSG::default();
             assert!(PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool());
             assert_eq!((msg.message, msg.wParam.0), (WM_QUIT, 7));
+        }
+    }
+
+    #[test]
+    fn settings_fit_small_screens() {
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+        let ex_style = WS_EX_TOPMOST | WS_EX_DLGMODALFRAME;
+        // Screen size, scaling in percent; 48 units are the taskbar.
+        for (w, h, pct) in [(1366, 768, 150), (1920, 1080, 200), (1920, 1200, 200), (2880, 1800, 200)] {
+            let (dlg_w, dlg_h) =
+                unsafe { window_size_for_client(SETTINGS_SIZE.0, SETTINGS_SIZE.1, style, ex_style, 96 * pct / 100) };
+            assert!(dlg_w <= w && dlg_h <= h - 48 * pct as i32 / 100, "{w}x{h} at {pct}%: {dlg_w}x{dlg_h}");
         }
     }
 

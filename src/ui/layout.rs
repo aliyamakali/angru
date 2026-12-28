@@ -149,8 +149,25 @@ pub struct LayoutInput<'a> {
     pub flat_indices: &'a [usize],
     pub grouped_sections: Option<&'a [GroupedSection]>,
     pub show_add_tile: bool,
+    /// One of the user's own tabs is visible, so shortcuts can be added.
+    pub can_add: bool,
+    /// The user's own tabs are on, so new ones can be created.
+    pub can_add_tab: bool,
     pub update_available: bool,
     pub scroll_y: f32,
+}
+
+/// Smallest window height with the tab row.
+pub const MIN_WINDOW_HEIGHT: i32 = 180;
+
+/// Window height without the tab row, which is left out when there is only one tab.
+pub const fn height_for_tabs(height: i32, tab_count: usize) -> i32 {
+    if tab_count > 1 { height } else { height - TAB_BAR_H as i32 }
+}
+
+/// The opposite of `height_for_tabs`: sizes are remembered as if the tab row was there.
+pub const fn height_with_tab_row(height: i32, tab_count: usize) -> i32 {
+    if tab_count > 1 { height } else { height + TAB_BAR_H as i32 }
 }
 
 const PAD: f32 = 6.0;
@@ -195,33 +212,37 @@ pub const START_MENU_WINDOW_HEIGHT: i32 = {
 
 pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
     let w = inp.width.max(185.0);
-    let h = inp.height.max(180.0);
+    let show_tab_row = inp.ordered_tabs.len() > 1;
+    let h = inp.height.max(height_for_tabs(MIN_WINDOW_HEIGHT, inp.ordered_tabs.len()) as f32);
     let pad = PAD;
 
-    // 1. Row 1: ultra-compact folder-style tab strip at the very top (26px)
-    let tab_bar_h = TAB_BAR_H;
+    // 1. Row 1: ultra-compact folder-style tab strip at the very top (26px). With a single tab the
+    // row is left out, and pin & settings move to the toolbar in row 3.
+    let tab_bar_h = if show_tab_row { TAB_BAR_H } else { 0.0 };
     let tab_bar_rect = RectF::new(0.0, 0.0, w, tab_bar_h);
     let tiny_w = 22.0;
     let tiny_h = 20.0;
     let tiny_y = 3.0;
-    let settings_btn_rect = RectF::new(w - pad - tiny_w, tiny_y, tiny_w, tiny_h);
-    let pin_btn_rect = RectF::new(settings_btn_rect.x - 3.0 - tiny_w, tiny_y, tiny_w, tiny_h);
+    let mut settings_btn_rect = RectF::new(w - pad - tiny_w, tiny_y, tiny_w, tiny_h);
+    let mut pin_btn_rect = RectF::new(settings_btn_rect.x - 3.0 - tiny_w, tiny_y, tiny_w, tiny_h);
 
     let plus_w = 20.0;
     let mut tabs = Vec::with_capacity(inp.ordered_tabs.len() + 1);
-    tabs.push(TabRect {
-        rect: RectF::new(pad, 3.0, plus_w, tab_bar_h - 6.0),
-        target: TabSlot::NewTab,
-        display_mode: TabDisplayMode::Full,
-    });
-
-    let tx_start = pad + plus_w + 3.0;
+    let mut tx_start = pad;
+    if show_tab_row && inp.can_add_tab {
+        tabs.push(TabRect {
+            rect: RectF::new(pad, 3.0, plus_w, tab_bar_h - 6.0),
+            target: TabSlot::NewTab,
+            display_mode: TabDisplayMode::Full,
+        });
+        tx_start += plus_w + 3.0;
+    }
     let max_tx = pin_btn_rect.x - 4.0;
     let avail_w = (max_tx - tx_start).max(24.0);
     let tab_gap = 2.0;
 
     let mut candidates: Vec<(TabSlot, f32, f32)> = Vec::with_capacity(inp.ordered_tabs.len());
-    for &slot in inp.ordered_tabs {
+    for &slot in inp.ordered_tabs.iter().filter(|_| show_tab_row) {
         match slot {
             TabSlot::User(i) => {
                 let label = inp.tab_labels.get(i).map(|s| s.as_str()).unwrap_or("");
@@ -343,12 +364,22 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
     let sub_y = top_y + top_h;
     let sub_h = SUB_BAR_H;
     let sub_bar_rect = RectF::new(0.0, sub_y, w, sub_h);
-    let mini_w = 19.0;
+    let (mini_w, mini_gap) = if show_tab_row {
+        (19.0, 2.0)
+    } else {
+        // Up to ten buttons, nine gaps and three wider gaps share the row.
+        (((w - pad * 2.0 - 19.0) / 10.0).floor().min(19.0), 1.0)
+    };
     let mini_h = 18.0;
     let mini_y = sub_y + (sub_h - mini_h) * 0.5;
-    let mini_gap = 2.0;
 
-    let view_toggle_rect = RectF::new(w - pad - mini_w, mini_y, mini_w, mini_h);
+    let mut mini_right = w - pad;
+    if !show_tab_row {
+        settings_btn_rect = RectF::new(mini_right - mini_w, mini_y, mini_w, mini_h);
+        pin_btn_rect = RectF::new(settings_btn_rect.x - mini_gap - mini_w, mini_y, mini_w, mini_h);
+        mini_right = pin_btn_rect.x - 4.0;
+    }
+    let view_toggle_rect = RectF::new(mini_right - mini_w, mini_y, mini_w, mini_h);
     let (tile_size_btn_rect, sort_right) = if inp.view_mode == ViewMode::Grid {
         let r = RectF::new(view_toggle_rect.x - mini_gap - mini_w, mini_y, mini_w, mini_h);
         (r, r.x - 4.0)
@@ -376,8 +407,12 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
         .first()
         .map(|s| s.rect.x - 4.0 - mini_w)
         .unwrap_or(sort_right - mini_w);
-    let add_btn_rect = RectF::new(add_btn_x, mini_y, mini_w, mini_h);
-    let search_toggle_rect = RectF::new(add_btn_rect.x - mini_gap - mini_w, mini_y, mini_w, mini_h);
+    let (add_btn_rect, search_x) = if inp.can_add {
+        (RectF::new(add_btn_x, mini_y, mini_w, mini_h), add_btn_x - mini_gap - mini_w)
+    } else {
+        (RectF::default(), add_btn_x)
+    };
+    let search_toggle_rect = RectF::new(search_x, mini_y, mini_w, mini_h);
 
     // 4. Row 5: ultra-slim footer (26px)
     let footer_h = FOOTER_H;
@@ -593,6 +628,16 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
 }
 
 impl Layout {
+    /// The tab under a point. The + button is not a tab.
+    pub fn tab_at(&self, px: f32, py: f32) -> Option<TabSlot> {
+        match self.hit_test(px, py) {
+            HitTarget::Tab(i) => Some(TabSlot::User(i)),
+            HitTarget::DesktopTab => Some(TabSlot::Desktop),
+            HitTarget::StartMenuTab => Some(TabSlot::StartMenu),
+            _ => None,
+        }
+    }
+
     pub fn hit_test(&self, px: f32, py: f32) -> HitTarget {
         if self.pin_btn_rect.contains(px, py) {
             return HitTarget::PinButton;
@@ -619,7 +664,7 @@ impl Layout {
         if self.search_toggle_rect.contains(px, py) {
             return HitTarget::SearchToggle;
         }
-        if self.add_btn_rect.contains(px, py) {
+        if self.add_btn_rect.w > 0.0 && self.add_btn_rect.contains(px, py) {
             return HitTarget::AddButton;
         }
         if self.view_toggle_rect.contains(px, py) {
@@ -697,6 +742,11 @@ impl Layout {
     }
 }
 
+/// The tab a middle click closes: pressed and released on the same one.
+pub fn middle_clicked_tab(pressed: Option<TabSlot>, released: Option<TabSlot>) -> Option<TabSlot> {
+    pressed.filter(|_| pressed == released)
+}
+
 fn estimate_pill_width(text: &str, pad_x: f32, min_w: f32, max_w: f32) -> f32 {
     let text_w: f32 = text
         .chars()
@@ -734,6 +784,8 @@ mod tests {
             flat_indices: &indices,
             grouped_sections: None,
             show_add_tile: true,
+            can_add: true,
+            can_add_tab: true,
             update_available: true,
             scroll_y: 0.0,
         })
@@ -758,6 +810,121 @@ mod tests {
             assert_eq!(lay.system_btns.len(), 4);
             assert!(lay.update_btn_rect.right() < lay.system_btns[0].rect.x);
         }
+    }
+
+    #[test]
+    fn a_single_tab_needs_no_tab_row_and_keeps_every_button() {
+        for (tab, can_add) in [(TabSlot::User(0), true), (TabSlot::Desktop, false), (TabSlot::StartMenu, false)] {
+            for (width, view_mode) in [(185.0, ViewMode::Grid), (212.0, ViewMode::Grid), (212.0, ViewMode::List), (600.0, ViewMode::Grid)] {
+                let height = height_for_tabs(DEFAULT_WINDOW_SIZE.1, 1) as f32;
+                let lay = compute_layout(&LayoutInput {
+                    width,
+                    height,
+                    show_search_bar: false,
+                    has_search_text: false,
+                    tile_size: TileSize::Normal,
+                    view_mode,
+                    tab_labels: &["Genel".to_string()],
+                    ordered_tabs: &[tab],
+                    active_tab_slot: tab,
+                    desktop_tab_label: "Masaüstü",
+                    start_menu_tab_label: "Başlat",
+                    enabled_system_shortcuts: &SystemShortcutKind::ALL[..4],
+                    flat_indices: &[0, 1, 2, 3, 4, 5],
+                    grouped_sections: None,
+                    show_add_tile: can_add,
+                    can_add,
+                    can_add_tab: can_add,
+                    update_available: false,
+                    scroll_y: 0.0,
+                });
+                assert!(lay.tabs.is_empty());
+                assert_eq!((lay.tab_bar_rect.h, lay.sub_bar_rect.y), (0.0, 0.0));
+                assert_eq!(lay.height, height, "the window is not cut");
+                if width == 212.0 && view_mode == ViewMode::Grid {
+                    assert_eq!(lay.max_scroll(), 0.0, "two rows still fit");
+                }
+
+                let mut row = vec![(lay.search_toggle_rect, HitTarget::SearchToggle)];
+                if can_add {
+                    row.push((lay.add_btn_rect, HitTarget::AddButton));
+                }
+                row.extend(lay.sort_btns.iter().map(|b| (b.rect, HitTarget::SortModeBtn(b.mode))));
+                if view_mode == ViewMode::Grid {
+                    row.push((lay.tile_size_btn_rect, HitTarget::TileSizeToggle));
+                }
+                row.push((lay.view_toggle_rect, HitTarget::ViewModeToggle));
+                row.push((lay.pin_btn_rect, HitTarget::PinButton));
+                row.push((lay.settings_btn_rect, HitTarget::SettingsButton));
+                assert!(row[0].0.x >= PAD - 0.01, "{width} {tab:?} {}", row[0].0.x);
+                assert!(row.windows(2).all(|p| p[0].0.right() < p[1].0.x));
+                for (r, target) in row {
+                    assert!(r.w >= 15.0);
+                    assert_eq!(lay.hit_test(r.x + r.w / 2.0, r.y + 9.0), target);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn without_own_tabs_there_is_nothing_to_add() {
+        let lay = compute_layout(&LayoutInput {
+            width: 212.0,
+            height: 481.0,
+            show_search_bar: true,
+            has_search_text: false,
+            tile_size: TileSize::Normal,
+            view_mode: ViewMode::Grid,
+            tab_labels: &[],
+            ordered_tabs: &[TabSlot::Desktop, TabSlot::StartMenu],
+            active_tab_slot: TabSlot::Desktop,
+            desktop_tab_label: "Masaüstü",
+            start_menu_tab_label: "Başlat",
+            enabled_system_shortcuts: &[],
+            flat_indices: &[],
+            grouped_sections: None,
+            show_add_tile: false,
+            can_add: false,
+            can_add_tab: false,
+            update_available: false,
+            scroll_y: 0.0,
+        });
+        assert_eq!(lay.tabs.iter().map(|t| t.target).collect::<Vec<_>>(), [TabSlot::Desktop, TabSlot::StartMenu]);
+        assert_eq!(lay.tabs[0].rect.x, PAD);
+        assert_eq!(lay.add_btn_rect, RectF::default());
+        assert!(lay.search_toggle_rect.right() < lay.sort_btns[0].rect.x);
+    }
+
+    #[test]
+    fn sizes_are_remembered_as_if_the_tab_row_was_there() {
+        for tabs in [1, 2, 5] {
+            for height in [MIN_WINDOW_HEIGHT, 481, 564] {
+                assert_eq!(height_with_tab_row(height_for_tabs(height, tabs), tabs), height);
+            }
+        }
+        assert_eq!(height_for_tabs(481, 1), 455);
+        assert_eq!(height_for_tabs(481, 2), 481);
+    }
+
+    #[test]
+    fn a_middle_click_needs_the_same_tab_twice() {
+        let lay = user_tab((212.0, 206.0), 6, ViewMode::Grid);
+        let at = |i: usize| {
+            let r = lay.tabs[i].rect;
+            lay.tab_at(r.x + r.w / 2.0, r.y + r.h / 2.0)
+        };
+        assert_eq!(at(0), None, "the + button");
+        let (own, desktop, start) = (at(1), at(2), at(3));
+        assert_eq!(own, Some(TabSlot::User(0)));
+        for tab in [own, desktop, start] {
+            assert!(tab.is_some());
+            assert_eq!(middle_clicked_tab(tab, tab), tab);
+        }
+        assert_eq!(middle_clicked_tab(own, desktop), None);
+        assert_eq!(middle_clicked_tab(own, None), None);
+        assert_eq!(middle_clicked_tab(None, own), None);
+        let tile = lay.tiles[0].rect;
+        assert_eq!(lay.tab_at(tile.x + 5.0, tile.y + 5.0), None, "shortcuts are not closed");
     }
 
     #[test]
@@ -799,6 +966,8 @@ mod tests {
                 flat_indices: &[],
                 grouped_sections: None,
                 show_add_tile: true,
+            can_add: true,
+            can_add_tab: true,
                 update_available,
                 scroll_y: 0.0,
             })
@@ -842,6 +1011,8 @@ mod tests {
             flat_indices: &indices,
             grouped_sections: None,
             show_add_tile: true,
+            can_add: true,
+            can_add_tab: true,
             update_available: false,
             scroll_y: 9999.0,
         });
@@ -901,6 +1072,8 @@ mod tests {
             flat_indices: &indices,
             grouped_sections: None,
             show_add_tile: true,
+            can_add: true,
+            can_add_tab: true,
             update_available: false,
             scroll_y: 0.0,
         });
@@ -942,6 +1115,8 @@ mod tests {
             flat_indices: &indices,
             grouped_sections: None,
             show_add_tile: true,
+            can_add: true,
+            can_add_tab: true,
             update_available: false,
             scroll_y: 0.0,
         });
@@ -988,6 +1163,8 @@ mod tests {
             flat_indices: &indices,
             grouped_sections: None,
             show_add_tile: true,
+            can_add: true,
+            can_add_tab: true,
             update_available: false,
             scroll_y: 0.0,
         });

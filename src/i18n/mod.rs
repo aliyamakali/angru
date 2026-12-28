@@ -124,6 +124,16 @@ pub struct Strings {
     pub tooltip_group_switch: &'static str,
     pub view_grid: &'static str,
     pub view_list: &'static str,
+    pub chk_show_own_tabs: &'static str,
+    pub lbl_sections: &'static str,
+    pub sections_note: &'static str,
+    pub sections_keep_one: &'static str,
+    pub ctx_hide_tab: &'static str,
+    /// `{name}` is replaced.
+    pub confirm_tab_hide: &'static str,
+    pub ask_show_own_tabs: &'static str,
+    /// `{name}` and `{count}` are replaced.
+    pub confirm_tab_delete: &'static str,
 }
 
 impl Strings {
@@ -220,6 +230,11 @@ mod tests {
             assert!(!lang.strings.err_save_failed.is_empty());
             assert!(!lang.strings.err_load_failed.is_empty());
             assert!(!lang.strings.err_update_verify.is_empty());
+            assert!(!lang.strings.sections_keep_one.is_empty());
+            assert!(lang.strings.confirm_tab_hide.contains("{name}"), "{}", lang.code);
+            for part in ["{name}", "{count}"] {
+                assert!(lang.strings.confirm_tab_delete.contains(part), "{}", lang.code);
+            }
             assert_eq!(get_strings(lang.code).settings_title, lang.strings.settings_title);
         }
         // Fallback check

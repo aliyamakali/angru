@@ -106,6 +106,14 @@ pub const PL: Strings = Strings {
     tooltip_group_switch: "Zmień grupę",
     view_grid: "Widok siatki",
     view_list: "Widok listy",
+    chk_show_own_tabs: "Pokaż moje grupy (własne karty)",
+    lbl_sections: "Sekcje widoczne w tej grupie:",
+    sections_note: "Ukrycie niczego nie usuwa. Karty, skróty i ich ustawienia wrócą po ponownym włączeniu sekcji.",
+    sections_keep_one: "Co najmniej jedna karta musi pozostać widoczna.",
+    ctx_hide_tab: "Ukryj tę kartę",
+    confirm_tab_hide: "Ukryć kartę \"{name}\"?\n\nJej skróty zostaną zachowane. Możesz ją ponownie włączyć w Ustawieniach.",
+    ask_show_own_tabs: "Twoje grupy są ukryte w tym oknie. Pokazać je i dodać tam skrót?",
+    confirm_tab_delete: "Usunąć kartę \"{name}\"? Liczba skrótów: {count}\n\nTej operacji nie można cofnąć.",
 };
 
 pub const RU: Strings = Strings {
@@ -214,6 +222,14 @@ pub const RU: Strings = Strings {
     tooltip_group_switch: "Сменить группу",
     view_grid: "Сетка",
     view_list: "Список",
+    chk_show_own_tabs: "Показывать мои группы (свои вкладки)",
+    lbl_sections: "Разделы в этой группе:",
+    sections_note: "Скрытие ничего не удаляет. Вкладки, ярлыки и их настройки вернутся, когда вы снова включите раздел.",
+    sections_keep_one: "Хотя бы одна вкладка должна оставаться видимой.",
+    ctx_hide_tab: "Скрыть эту вкладку",
+    confirm_tab_hide: "Скрыть вкладку \"{name}\"?\n\nЕё ярлыки сохранятся. Снова включить её можно в настройках.",
+    ask_show_own_tabs: "Ваши группы скрыты в этом окне. Показать их и добавить туда ярлык?",
+    confirm_tab_delete: "Удалить вкладку \"{name}\"? Ярлыков в ней: {count}\n\nЭто действие нельзя отменить.",
 };
 
 pub const UK: Strings = Strings {
@@ -322,6 +338,14 @@ pub const UK: Strings = Strings {
     tooltip_group_switch: "Змінити групу",
     view_grid: "Сітка",
     view_list: "Список",
+    chk_show_own_tabs: "Показувати мої групи (власні вкладки)",
+    lbl_sections: "Розділи в цій групі:",
+    sections_note: "Приховування нічого не видаляє. Вкладки, ярлики та їхні налаштування повернуться, коли ви знову ввімкнете розділ.",
+    sections_keep_one: "Принаймні одна вкладка має залишатися видимою.",
+    ctx_hide_tab: "Приховати цю вкладку",
+    confirm_tab_hide: "Приховати вкладку \"{name}\"?\n\nЇї ярлики збережуться. Знову ввімкнути її можна в налаштуваннях.",
+    ask_show_own_tabs: "Ваші групи приховано в цьому вікні. Показати їх і додати туди ярлик?",
+    confirm_tab_delete: "Видалити вкладку \"{name}\"? Ярликів у ній: {count}\n\nЦю дію не можна скасувати.",
 };
 
 pub const JA: Strings = Strings {
@@ -430,6 +454,14 @@ pub const JA: Strings = Strings {
     tooltip_group_switch: "グループ切替",
     view_grid: "グリッド表示",
     view_list: "リスト表示",
+    chk_show_own_tabs: "マイグループを表示（自分のタブ）",
+    lbl_sections: "このグループに表示する項目:",
+    sections_note: "非表示にしても何も削除されません。再びオンにすると、タブ、ショートカット、設定が元どおり表示されます。",
+    sections_keep_one: "少なくとも 1 つのタブを表示しておく必要があります。",
+    ctx_hide_tab: "このタブを非表示",
+    confirm_tab_hide: "タブ「{name}」を非表示にしますか？\n\nショートカットは残ります。設定で再び表示できます。",
+    ask_show_own_tabs: "このウィンドウではグループが非表示です。表示してショートカットを追加しますか？",
+    confirm_tab_delete: "タブ「{name}」を削除しますか？ 含まれるショートカット: {count}\n\nこの操作は元に戻せません。",
 };
 
 pub const KO: Strings = Strings {
@@ -538,6 +570,14 @@ pub const KO: Strings = Strings {
     tooltip_group_switch: "그룹 전환",
     view_grid: "격자 보기",
     view_list: "목록 보기",
+    chk_show_own_tabs: "내 그룹 표시(내 탭)",
+    lbl_sections: "이 그룹에 표시할 항목:",
+    sections_note: "숨겨도 아무것도 삭제되지 않습니다. 다시 켜면 탭, 바로 가기, 설정이 그대로 돌아옵니다.",
+    sections_keep_one: "탭이 하나 이상 표시되어 있어야 합니다.",
+    ctx_hide_tab: "이 탭 숨기기",
+    confirm_tab_hide: "\"{name}\" 탭을 숨길까요?\n\n바로 가기는 그대로 유지됩니다. 설정에서 다시 켤 수 있습니다.",
+    ask_show_own_tabs: "이 창에서는 그룹이 숨겨져 있습니다. 표시하고 바로 가기를 추가할까요?",
+    confirm_tab_delete: "\"{name}\" 탭을 삭제할까요? 포함된 바로 가기: {count}\n\n이 작업은 되돌릴 수 없습니다.",
 };
 
 pub const ZH: Strings = Strings {
@@ -646,6 +686,14 @@ pub const ZH: Strings = Strings {
     tooltip_group_switch: "切换分组",
     view_grid: "网格视图",
     view_list: "列表视图",
+    chk_show_own_tabs: "显示我的分组（自己的标签页）",
+    lbl_sections: "此分组中显示的部分:",
+    sections_note: "隐藏不会删除任何内容。重新开启后，标签页、快捷方式及其设置会恢复原样。",
+    sections_keep_one: "至少要保留一个可见的标签页。",
+    ctx_hide_tab: "隐藏此标签页",
+    confirm_tab_hide: "要隐藏标签页“{name}”吗？\n\n其中的快捷方式会保留。可在设置中重新开启。",
+    ask_show_own_tabs: "此窗口已隐藏您的分组。要显示分组并把快捷方式添加到其中吗？",
+    confirm_tab_delete: "要删除标签页“{name}”吗？其中的快捷方式: {count}\n\n此操作无法撤消。",
 };
 
 pub const HI: Strings = Strings {
@@ -754,6 +802,14 @@ pub const HI: Strings = Strings {
     tooltip_group_switch: "समूह बदलें",
     view_grid: "ग्रिड दृश्य",
     view_list: "सूची दृश्य",
+    chk_show_own_tabs: "मेरे समूह दिखाएं (मेरे अपने टैब)",
+    lbl_sections: "इस समूह में दिखने वाले भाग:",
+    sections_note: "छिपाने से कुछ भी नहीं हटता। भाग फिर चालू करने पर आपके टैब, शॉर्टकट और सेटिंग वैसे ही लौट आते हैं।",
+    sections_keep_one: "कम से कम एक टैब दिखता रहना चाहिए।",
+    ctx_hide_tab: "यह टैब छिपाएं",
+    confirm_tab_hide: "टैब \"{name}\" छिपाएं?\n\nइसके शॉर्टकट बने रहेंगे। आप इसे सेटिंग में फिर चालू कर सकते हैं।",
+    ask_show_own_tabs: "इस विंडो में आपके समूह छिपे हैं। उन्हें दिखाकर शॉर्टकट वहां जोड़ें?",
+    confirm_tab_delete: "टैब \"{name}\" हटाएं? इसमें शॉर्टकट: {count}\n\nइसे वापस नहीं लाया जा सकता।",
 };
 
 pub const ID: Strings = Strings {
@@ -862,4 +918,12 @@ pub const ID: Strings = Strings {
     tooltip_group_switch: "Ganti grup",
     view_grid: "Tampilan Kisi",
     view_list: "Tampilan Daftar",
+    chk_show_own_tabs: "Tampilkan grup saya (tab saya sendiri)",
+    lbl_sections: "Bagian yang tampil di grup ini:",
+    sections_note: "Menyembunyikan tidak menghapus apa pun. Tab, pintasan, dan pengaturannya kembali saat bagian diaktifkan lagi.",
+    sections_keep_one: "Setidaknya satu tab harus tetap terlihat.",
+    ctx_hide_tab: "Sembunyikan Tab Ini",
+    confirm_tab_hide: "Sembunyikan tab \"{name}\"?\n\nPintasannya tetap disimpan. Anda dapat mengaktifkannya lagi di Pengaturan.",
+    ask_show_own_tabs: "Grup Anda disembunyikan di jendela ini. Tampilkan dan tambahkan pintasan di sana?",
+    confirm_tab_delete: "Hapus tab \"{name}\"? Pintasan di dalamnya: {count}\n\nTindakan ini tidak dapat dibatalkan.",
 };

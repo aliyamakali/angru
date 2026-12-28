@@ -38,7 +38,7 @@ pub fn select_top4_icon_items<'a>(
     default_sort: SortMode,
 ) -> Vec<&'a ShortcutItem> {
     let mut tab_indices: Vec<usize> = group
-        .ordered_tab_ids(false, false)
+        .visible_own_tabs()
         .into_iter()
         .filter_map(|id| group.tabs.iter().position(|t| t.id == id))
         .collect();
@@ -113,7 +113,9 @@ pub fn rebuild_group_ico(
     notify_shell: bool,
     force: bool,
 ) -> Option<(PathBuf, bool)> {
-    let (top4, sig) = if dynamic_icon {
+    // Shortcuts in hidden tabs do not show on the taskbar either. Without own tabs the icon is
+    // angru's own one.
+    let (top4, sig) = if dynamic_icon && !group.visible_own_tabs().is_empty() {
         let items = select_top4_icon_items(group, default_sort);
         let s = top4_signature(&items);
         (items, s)

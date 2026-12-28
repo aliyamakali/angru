@@ -106,6 +106,14 @@ pub const AR: Strings = Strings {
     tooltip_group_switch: "تبديل المجموعة",
     view_grid: "عرض الشبكة",
     view_list: "عرض القائمة",
+    chk_show_own_tabs: "إظهار مجموعاتي (تبويباتي الخاصة)",
+    lbl_sections: "الأقسام الظاهرة في هذه المجموعة:",
+    sections_note: "الإخفاء لا يحذف شيئًا. تعود التبويبات والاختصارات وإعداداتها كما كانت عند إظهار القسم من جديد.",
+    sections_keep_one: "يجب أن يبقى تبويب واحد على الأقل ظاهرًا.",
+    ctx_hide_tab: "إخفاء هذا التبويب",
+    confirm_tab_hide: "هل تريد إخفاء التبويب \"{name}\"؟\n\nستبقى اختصاراته محفوظة. يمكنك إظهاره من جديد من الإعدادات.",
+    ask_show_own_tabs: "مجموعاتك مخفية في هذه النافذة. هل تريد إظهارها وإضافة الاختصار إليها؟",
+    confirm_tab_delete: "هل تريد حذف التبويب \"{name}\"؟ عدد الاختصارات فيه: {count}\n\nلا يمكن التراجع عن هذا الإجراء.",
 };
 
 pub const MS: Strings = Strings {
@@ -214,6 +222,14 @@ pub const MS: Strings = Strings {
     tooltip_group_switch: "Tukar kumpulan",
     view_grid: "Paparan Grid",
     view_list: "Paparan Senarai",
+    chk_show_own_tabs: "Papar kumpulan saya (tab saya sendiri)",
+    lbl_sections: "Bahagian dalam kumpulan ini:",
+    sections_note: "Menyembunyikan tidak memadam apa-apa. Tab, pintasan dan tetapannya kembali apabila bahagian dihidupkan semula.",
+    sections_keep_one: "Sekurang-kurangnya satu tab mesti kekal kelihatan.",
+    ctx_hide_tab: "Sembunyikan Tab Ini",
+    confirm_tab_hide: "Sembunyikan tab \"{name}\"?\n\nPintasannya dikekalkan. Anda boleh menghidupkannya semula dalam Tetapan.",
+    ask_show_own_tabs: "Kumpulan anda tersembunyi dalam tetingkap ini. Papar dan tambah pintasan di situ?",
+    confirm_tab_delete: "Padam tab \"{name}\"? Pintasan di dalamnya: {count}\n\nTindakan ini tidak boleh dibuat asal.",
 };
 
 pub const UR: Strings = Strings {
@@ -322,4 +338,12 @@ pub const UR: Strings = Strings {
     tooltip_group_switch: "گروپ تبدیل کریں",
     view_grid: "گرڈ منظر",
     view_list: "فہرست منظر",
+    chk_show_own_tabs: "میرے گروپس دکھائیں (میرے اپنے ٹیبز)",
+    lbl_sections: "اس گروپ میں نظر آنے والے حصے:",
+    sections_note: "چھپانے سے کچھ حذف نہیں ہوتا۔ حصہ دوبارہ آن کرنے پر آپ کے ٹیبز، شارٹ کٹس اور ترتیبات ویسے ہی واپس آ جاتے ہیں۔",
+    sections_keep_one: "کم از کم ایک ٹیب نظر آتا رہنا چاہیے۔",
+    ctx_hide_tab: "یہ ٹیب چھپائیں",
+    confirm_tab_hide: "ٹیب \"{name}\" چھپائیں؟\n\nاس کے شارٹ کٹس محفوظ رہیں گے۔ آپ اسے ترتیبات میں دوبارہ آن کر سکتے ہیں۔",
+    ask_show_own_tabs: "اس ونڈو میں آپ کے گروپس چھپے ہوئے ہیں۔ انہیں دکھا کر شارٹ کٹ وہاں شامل کریں؟",
+    confirm_tab_delete: "ٹیب \"{name}\" حذف کریں؟ اس میں شارٹ کٹس: {count}\n\nیہ عمل واپس نہیں ہو سکتا۔",
 };
