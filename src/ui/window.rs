@@ -45,7 +45,7 @@ use crate::model::{
     TAB_ID_START_MENU,
 };
 use crate::platform::apps::scan_installed_shortcuts;
-use crate::platform::dwm::{apply_win11_style, compute_flyout_rect, compute_resized_rect};
+use crate::platform::dwm::{apply_window_style, compute_flyout_rect, compute_resized_rect};
 use crate::platform::shell::{
     app_file_filter, icon_file_filter, is_system_dark_mode,
     launch_item, launch_system_shortcut, load_hicon_from_ico, open_file_location,
@@ -155,6 +155,7 @@ struct AppState {
     renderer: Renderer,
     strings: &'static Strings,
     dark_mode: bool,
+    has_backdrop: bool,
     dpi_scale: f32,
     width_px: u32,
     height_px: u32,
@@ -713,6 +714,7 @@ impl AppState {
         };
         let ctx = DrawContext {
             dark_mode: self.dark_mode,
+            has_backdrop: self.has_backdrop,
             layout: &self.layout,
             items: items_slice,
             search_query: &self.search_query,
@@ -1487,7 +1489,7 @@ impl AppState {
             let _ = self.paths.save_config(&self.config);
             self.strings = get_strings(&self.config.language);
             self.dark_mode = resolve_dark_mode(self.config.theme);
-            apply_win11_style(self.hwnd, self.dark_mode);
+            self.has_backdrop = apply_window_style(self.hwnd, self.dark_mode);
             let active_id = self.active_tab_id_str(self.active_tab).unwrap_or_default();
             for (old, new) in &res.changed_groups {
                 if new.id == self.group.id {
@@ -1714,7 +1716,7 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
             Err(_) => return 1,
         };
 
-        apply_win11_style(hwnd, dark_mode);
+        let has_backdrop = apply_window_style(hwnd, dark_mode);
         DragAcceptFiles(hwnd, true);
 
         let mut crect = RECT::default();
@@ -1743,6 +1745,7 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
             renderer,
             strings,
             dark_mode,
+            has_backdrop,
             dpi_scale: actual_scale,
             width_px: cw,
             height_px: ch,

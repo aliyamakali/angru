@@ -9,8 +9,10 @@ use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
-/// Applies Windows 11 rounded corners, immersive dark/light mode, and Acrylic transient backdrop.
-pub fn apply_win11_style(hwnd: HWND, dark_mode: bool) {
+/// Applies rounded corners, dark or light mode and the Acrylic backdrop, as far as Windows has them.
+/// Returns whether there is a backdrop. Without one (Windows 10, first Windows 11 release) the
+/// window must be drawn opaque.
+pub fn apply_window_style(hwnd: HWND, dark_mode: bool) -> bool {
     unsafe {
         let corner = DWMWCP_ROUND;
         let _ = DwmSetWindowAttribute(
@@ -29,12 +31,16 @@ pub fn apply_win11_style(hwnd: HWND, dark_mode: bool) {
         );
 
         let backdrop = DWMSBT_TRANSIENTWINDOW;
-        let _ = DwmSetWindowAttribute(
+        let has_backdrop = DwmSetWindowAttribute(
             hwnd,
             DWMWA_SYSTEMBACKDROP_TYPE,
             &backdrop as *const _ as *const _,
             std::mem::size_of_val(&backdrop) as u32,
-        );
+        )
+        .is_ok();
+        if !has_backdrop {
+            return false;
+        }
 
         let margins = MARGINS {
             cxLeftWidth: -1,
@@ -43,6 +49,7 @@ pub fn apply_win11_style(hwnd: HWND, dark_mode: bool) {
             cyBottomHeight: -1,
         };
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        true
     }
 }
 

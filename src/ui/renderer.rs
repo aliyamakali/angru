@@ -33,6 +33,8 @@ use crate::ui::theme::{select_palette, Palette};
 
 pub struct DrawContext<'a> {
     pub dark_mode: bool,
+    /// Whether Windows draws a backdrop behind the translucent surface.
+    pub has_backdrop: bool,
     pub layout: &'a Layout,
     pub items: &'a [ShortcutItem],
     pub search_query: &'a str,
@@ -270,12 +272,12 @@ impl Renderer {
 
         unsafe {
             rt.BeginDraw();
-            rt.Clear(Some(&D2D1_COLOR_F {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.0,
-            }));
+            let clear = if ctx.has_backdrop {
+                D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+            } else {
+                D2D1_COLOR_F { a: 1.0, ..palette.surface_bg }
+            };
+            rt.Clear(Some(&clear));
 
             let full_rect = RectF::new(0.0, 0.0, ctx.layout.width, ctx.layout.height);
             fill_rect(&rt, &brush, full_rect, palette.surface_bg);

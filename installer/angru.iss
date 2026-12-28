@@ -21,7 +21,8 @@ PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\angru
 DisableDirPage=yes
 DisableProgramGroupPage=yes
-MinVersion=10.0.22000
+; Windows 10 21H2 and 22H2, and Windows 11.
+MinVersion=10.0.19044
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes

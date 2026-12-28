@@ -7,7 +7,7 @@
 4. **Single-Instance Toggle:** Searches for an existing window titled `angru::<id>`. If found, posts `WM_CLOSE` to it and exits immediately (clicking the pinned icon toggles open/close cleanly).
 5. Loads `data/config.json` and `data/groups/<id>.json` (creates defaults if missing).
 6. Computes flyout position via cursor position + monitor `rcWork` vs `rcMonitor` edge detection.
-7. Creates borderless `WS_POPUP` window (`WS_EX_TOPMOST | WS_EX_TOOLWINDOW`), applies DWM rounded corners, immersive dark/light mode, and Acrylic transient backdrop.
+7. Creates borderless `WS_POPUP` window (`WS_EX_TOPMOST | WS_EX_TOOLWINDOW`), applies DWM rounded corners, immersive dark/light mode, and Acrylic transient backdrop. Where Windows has no such backdrop (Windows 10), the window is drawn opaque with the same colors.
 8. Initializes Direct2D (`ID2D1HwndRenderTarget` with `D2D1_RENDER_TARGET_TYPE_SOFTWARE` to skip ~70–90 ms of D3D11/DXGI hardware init) + DirectWrite + reusable text formats and renders Frame 1 once via `UpdateWindow`.
 
 ## Dynamic 2×2 Composite Group Icon (`src/icons/composite.rs`)
