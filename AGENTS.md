@@ -72,6 +72,7 @@ cargo build --release           # Build stripped LTO release binary
 
 ## 6. Conventions for Extending `angru`
 - **Window size:** The user's own tabs open at 3 x 2 tiles, the Desktop tab taller, and the Start Menu tab taller still, as an A to Z list. The defaults come from the constants in `src/ui/layout.rs`; sizes the user sets are saved separately.
+- **Hidden tabs:** Hiding is not deleting. Use `ordered_tab_ids` / `visible_own_tabs` for anything the user sees or adds to, and keep at least one tab visible.
 - **Search:** Match names with `fold_for_search`; `normalize_for_search` is for sorting and duplicate checks.
 - **Release:** Raise the version in `Cargo.toml`, push a tag such as `v0.2.0`, check the draft release, then publish it. Keep the names `angru.exe` and `angru-setup.exe`: the updater looks for `angru.exe`.
 - **Installer's last page:** It shows how to pin angru, with `installer/pin-<language>-<100|200>.png`. The release workflow saves a picture of the page as `installer-pictures`: look at it before publishing.

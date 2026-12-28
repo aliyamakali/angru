@@ -50,6 +50,20 @@ Masaüstü ve Başlat Menüsü sekmelerinde daha çok öğe olduğu için pencer
 
 *%100 ölçekte boyut gösterimidir.*
 
+## Yalnızca istediğinizi kullanın
+
+Pencerede üç bölüm olabilir: kendi gruplarınız, Masaüstü sekmesi ve Başlat Menüsü sekmesi. Birini, ikisini ya da üçünü kullanın: **yalnızca gruplar**, **yalnızca masaüstü**, **yalnızca Başlat Menüsü sekmesi** ya da istediğiniz karışım. Seçimi Ayarlar’da (⚙), görev çubuğundaki her grup için ayrı yaparsınız.
+
+Kendi sekmelerinizi tek tek de gizleyebilirsiniz. Tarayıcılardaki gibi **sekmeye fare tekerleğiyle tıklayın** ya da sağ tıklayıp **Bu Sekmeyi Gizle**’yi seçin. angru önce onay ister. Geri getirmek için sekmeyi Ayarlar’dan yeniden açın.
+
+**Gizlemek hiçbir şeyi silmez.** Sekmeler, kısayollar, sıralama ve ayarlar aynen geri gelir. En az bir sekme her zaman görünür kalır. Tek sekme kalınca sekme satırı kalkar ve pencere biraz daha küçülür.
+
+<img src="docs/img/tr-settings.webp" width="820" alt="angru Ayarlar penceresi. Sağda, “Bu grupta görünen bölümler” altında İş ve Medya sekmeleriyle gruplarım, Masaüstü sekmesi ve Başlat Menüsü sekmesi için açma kapama kutuları var.">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/tr-sections-dark.webp"><img src="docs/img/tr-sections-light.webp" width="720" alt="Sekme satırı olmayan üç angru penceresi: birinde altı kısayol, birinde masaüstü kısayolları, birinde A’dan Z’ye program listesi"></picture>
+
+*Her pencere tek bir bölümü gösteriyor.*
+
 ## Nasıl çalışır
 
 - **Açın:** görev çubuğundaki angru simgesine tıklayın.
@@ -111,6 +125,10 @@ Hayır. Sizin sabitlediğiniz sıradan kısayolları kullanır, Windows Gezgini�
 
 Evet, Masaüstü sekmesiyle. Yalnızca kısayolları gösterir; bütün masaüstü dosyalarını göstermek için Ayarlar’da bir seçenek vardır.
 
+**Yalnızca masaüstünü ya da Başlat Menüsü sekmesini kullanabilir miyim?**
+
+Evet. Gruplarınızı, Masaüstü sekmesini ve Başlat Menüsü sekmesini Ayarlar’dan ayrı ayrı açıp kapatırsınız. Bölüm gizliyken kısayollarınız korunur.
+
 **Kurmadan kullanabilir miyim?**
 
 Evet. Taşınabilir `angru.exe`, yazma izniniz olan her klasörden çalışır.
@@ -119,8 +137,9 @@ Evet. Taşınabilir `angru.exe`, yazma izniniz olan her klasörden çalışır.
 
 Evet. MIT lisanslı açık kaynak bir programdır.
 
-## Klavye
+## Klavye ve fare
 
+- **Sekmeye fare tekerleğiyle tıklamak:** Kısa bir onaydan sonra sekmeyi gizler
 - **Yazmak:** Arama kutusu açıksa arar
 - **Ctrl+F:** Arama kutusunu gösterir ya da gizler
 - **Ok tuşları, Enter:** Gezinir ve açar

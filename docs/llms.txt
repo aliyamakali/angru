@@ -6,6 +6,7 @@
 - A quick way to find a program: The Windows Start menu does many things. angru has a Start Menu tab that only lists your programs, from A to Z, with a search box ready to type in. It does not replace or change the Start menu.
 - Fast access to the desktop: The Desktop tab shows your desktop shortcuts without minimizing the windows in front of them.
 - Size: The window is very small: 212 × 205 at 100% scaling, which is about 2% of a 1920 × 1080 screen. That fits six shortcuts at the normal icon size.
+- Sections: A window can have three sections: your own groups, the Desktop tab and the Start Menu tab. Use one, two or all three: only your groups, only the desktop, only the Start Menu tab, or any mix. You choose in Settings (⚙), separately for each group on the taskbar. You can also hide your own tabs one by one. Click a tab with the mouse wheel, as in a browser, or right-click it and choose Hide This Tab. angru asks first. To bring a tab back, turn it on again in Settings. Hiding deletes nothing. Tabs, shortcuts, order and settings come back as they were. At least one tab always stays visible. With a single tab, the tab row disappears and the window gets a little smaller.
 - After installing: Open Start and type angru. Right-click angru and choose Pin to taskbar. If you do not see it, look in the submenu of that menu. The angru icon is now on the taskbar. Click it to open your shortcuts.
 - System: 64-bit Windows 11. Free and open source (MIT). One program file of about 1 MB, as an installer or a portable exe. The files are not code-signed.
 - Languages: 19, including English and Turkish.
@@ -43,6 +44,10 @@ No. It uses ordinary shortcuts that you pin yourself and does not modify Windows
 ### Can I open desktop shortcuts without minimizing windows?
 
 Yes, with the Desktop tab. It shows shortcuts only; Settings has an option to show all desktop files.
+
+### Can I use only one part, such as the desktop or the Start Menu tab?
+
+Yes. In Settings you turn your groups, the Desktop tab and the Start Menu tab on and off separately. Your shortcuts are kept while a section is hidden.
 
 ### Can I use it without installing?
 

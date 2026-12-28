@@ -6,6 +6,7 @@
 - Tabs, drag-and-drop (apps, shortcuts, files, folders), manual/MRU/grouped/A–Z sorting
 - Instant search in every language, with accents and similar marks optional, + keyboard navigation
 - Auto shell icon extraction + `.bgra` cache + custom image/icon + color emoji icons
+- Own tabs, Desktop and Start Menu can be used alone or in any mix; single tabs can be hidden, also with a middle click
 - Lazy-loaded Desktop tab with `mtime` caching
 - Toggleable corner system shortcuts (This PC, Documents, Network, Recycle Bin, Downloads, Control Panel)
 - 19 languages with OS auto-detection

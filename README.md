@@ -50,6 +50,20 @@ The Desktop and Start Menu tabs hold more, so the window grows there, to 481 and
 
 *Size illustration at 100% scaling.*
 
+## Use only what you want
+
+A window can have three sections: your own groups, the Desktop tab and the Start Menu tab. Use one, two or all three: **only your groups**, **only the desktop**, **only the Start Menu tab**, or any mix. You choose in Settings (⚙), separately for each group on the taskbar.
+
+You can also hide your own tabs one by one. **Click a tab with the mouse wheel**, as in a browser, or right-click it and choose **Hide This Tab**. angru asks first. To bring a tab back, turn it on again in Settings.
+
+**Hiding deletes nothing.** Tabs, shortcuts, order and settings come back as they were. At least one tab always stays visible. With a single tab, the tab row disappears and the window gets a little smaller.
+
+<img src="docs/img/en-settings.webp" width="820" alt="angru Settings. On the right, under “Sections shown in this group”, there are switches for my groups with the tabs Work and Media, the Desktop tab and the Start Menu tab.">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/en-sections-dark.webp"><img src="docs/img/en-sections-light.webp" width="720" alt="Three angru windows without a tab row: one with six shortcuts, one with desktop shortcuts, and one with the program list from A to Z"></picture>
+
+*Each window shows a single section.*
+
 ## How it works
 
 - **Open:** click the angru icon on the taskbar.
@@ -111,6 +125,10 @@ No. It uses ordinary shortcuts that you pin yourself and does not modify Windows
 
 Yes, with the Desktop tab. It shows shortcuts only; Settings has an option to show all desktop files.
 
+**Can I use only one part, such as the desktop or the Start Menu tab?**
+
+Yes. In Settings you turn your groups, the Desktop tab and the Start Menu tab on and off separately. Your shortcuts are kept while a section is hidden.
+
 **Can I use it without installing?**
 
 Yes. The portable `angru.exe` runs from any folder you can write to.
@@ -119,8 +137,9 @@ Yes. The portable `angru.exe` runs from any folder you can write to.
 
 Yes. It is open source under the MIT license.
 
-## Keyboard
+## Keyboard and mouse
 
+- **Middle click on a tab:** Hide the tab, after a short question
 - **Type:** Search, when the search box is shown
 - **Ctrl+F:** Show or hide the search box
 - **Arrow keys, Enter:** Move and start

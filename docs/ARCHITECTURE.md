@@ -31,6 +31,13 @@ Standard PNG/ICO decoding adds unnecessary CPU and crate bloat. Instead, `angru`
 - **Layout Engine (`src/ui/layout.rs`):** Pure deterministic geometry & hit-testing separated from Win32 window state so it is directly unit-testable.
 - **Dialogs & Context Menus:** Lightweight native Win32 dialogs (`Segoe UI`) and `TrackPopupMenuEx` popup menus—zero startup cost because they are only created when invoked.
 
+## Sections and Hidden Tabs
+- `GroupData.sections` holds three switches for each group: own tabs, Desktop, Start Menu. It is written only after the user changes one. Until then `show_desktop_tab` and `show_start_menu_tab` from `config.json` apply, as before version 0.2.2.
+- `TabData.hidden` hides a single own tab. Hiding never touches items, order, view or sizes.
+- `ordered_tab_ids` returns the visible tabs. Only a visible tab is ever opened, so hidden sections are not scanned. At least one tab stays visible.
+- With one visible tab there is no tab row, and pin and settings move to the toolbar. Window sizes are saved as if the row was there (`height_with_tab_row`).
+- Adding something while no own tab is visible asks first. The taskbar icon uses visible own tabs only.
+
 ## Lazy Desktop Tab
 - Never scanned during startup when another tab is active.
 - Scans `FOLDERID_Desktop` and `FOLDERID_PublicDesktop` only when the user switches to the Desktop tab.
