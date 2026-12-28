@@ -1,6 +1,6 @@
 [package]
 name = "angru"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "Ultra-fast, ultra-lightweight, portable Windows 11 taskbar shortcut group launcher"
 license = "MIT"
