@@ -37,9 +37,10 @@ Standard PNG/ICO decoding adds unnecessary CPU and crate bloat. Instead, `angru`
 - Uses combined directory modification time (`mtime`) stored in `data/cache/desktop_index.json` to skip re-scanning when unchanged.
 
 ## Window Size
-- `DEFAULT_WINDOW_SIZE` (3 x 2 tiles) and `TALL_WINDOW_HEIGHT` (6 rows, for the Desktop and Start Menu tabs) are computed from the tile and bar sizes in `src/ui/layout.rs`.
+- `DEFAULT_WINDOW_SIZE` (3 x 2 tiles), `TALL_WINDOW_HEIGHT` (6 rows, for the Desktop tab) and `START_MENU_WINDOW_HEIGHT` (14 list rows) are computed from the tile and bar sizes in `src/ui/layout.rs`.
 - `src/platform/dwm.rs` limits the size to the monitor's work area. When a tab change resizes the window, the edge next to the taskbar stays in place.
-- Only sizes set by the user are saved, separately for the two kinds of tab.
+- Only sizes set by the user are saved, separately for the user's own tabs, the Desktop tab and the Start Menu tab. `tall_window_size` is the shared field of version 0.2.0 and is still read.
+- The Start Menu tab opens as an A to Z list until the user picks another view or order there.
 
 ## Search
 - `fold_for_search` applies NFKC with the Windows `NormalizeString` function, then drops the marks of Latin, Greek and Cyrillic letters, Arabic vowel signs and the Hindi nukta, and turns katakana into hiragana.

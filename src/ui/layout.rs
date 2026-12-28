@@ -160,6 +160,8 @@ const SUB_BAR_H: f32 = 22.0;
 const FOOTER_H: f32 = 26.0;
 const GRID_TOP: f32 = 4.0;
 const GRID_BOTTOM: f32 = 6.0;
+const LIST_ROW_H: f32 = 30.0;
+const LIST_ROW_GAP: f32 = 2.0;
 
 /// Tile width, tile height, column gap and row gap.
 const fn tile_metrics(size: TileSize) -> (f32, f32, f32, f32) {
@@ -184,6 +186,12 @@ const fn window_size_for_tiles(cols: i32, rows: i32, search_bar: bool) -> (i32, 
 pub const DEFAULT_WINDOW_SIZE: (i32, i32) = window_size_for_tiles(3, 2, false);
 /// Default height on the Desktop and Start Menu tabs: 6 rows of normal tiles and the search bar.
 pub const TALL_WINDOW_HEIGHT: i32 = window_size_for_tiles(3, 6, true).1;
+/// Default height on the Start Menu tab: 14 list rows and the search bar.
+pub const START_MENU_WINDOW_HEIGHT: i32 = {
+    let bars = TAB_BAR_H + SEARCH_BAR_H + SUB_BAR_H + FOOTER_H;
+    let rows = 14.0 * LIST_ROW_H + 13.0 * LIST_ROW_GAP;
+    (bars + GRID_TOP + rows + GRID_BOTTOM) as i32 + 2
+};
 
 pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
     let w = inp.width.max(185.0);
@@ -486,8 +494,8 @@ pub fn compute_layout(inp: &LayoutInput<'_>) -> Layout {
         }
         ViewMode::List => {
             let row_w = (w - pad * 2.0).max(100.0);
-            let row_h = 30.0;
-            let row_gap = 2.0;
+            let row_h = LIST_ROW_H;
+            let row_gap = LIST_ROW_GAP;
 
             if let Some(sections) = inp.grouped_sections {
                 for section in sections {

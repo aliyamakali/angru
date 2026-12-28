@@ -171,7 +171,7 @@ pub fn compute_resized_rect(cur: RECT, logical: (i32, i32)) -> Option<RECT> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::layout::{DEFAULT_WINDOW_SIZE, TALL_WINDOW_HEIGHT};
+    use crate::ui::layout::{DEFAULT_WINDOW_SIZE, START_MENU_WINDOW_HEIGHT, TALL_WINDOW_HEIGHT};
 
     const SMALL: (i32, i32) = DEFAULT_WINDOW_SIZE;
     const TALL: (i32, i32) = (DEFAULT_WINDOW_SIZE.0, TALL_WINDOW_HEIGHT);
@@ -219,12 +219,16 @@ mod tests {
             let s = screen(work, scale);
             for x in [0, 960, 1919] {
                 let small = s.flyout_rect(POINT { x, y: 1060 }, SMALL);
-                for r in [small, s.resized_rect(small, TALL), s.resized_rect(small, (1100, 900))] {
+                let start = (DEFAULT_WINDOW_SIZE.0, START_MENU_WINDOW_HEIGHT);
+                for r in [small, s.resized_rect(small, TALL), s.resized_rect(small, start), s.resized_rect(small, (1100, 900))] {
                     assert!(r.left >= work.left && r.right <= work.right, "{scale} {r:?}");
                     assert!(r.top >= work.top && r.bottom <= work.bottom, "{scale} {r:?}");
                 }
             }
         }
+        // The Start Menu tab fits a small laptop screen (1366 x 768) without being cut.
+        let laptop = Screen { work: rect(0, 0, 1366, 720), monitor: rect(0, 0, 1366, 768), scale: 1.0 };
+        assert_eq!(laptop.window_size((212, START_MENU_WINDOW_HEIGHT)).1, START_MENU_WINDOW_HEIGHT);
         // Moved to the top of the screen by hand: the tab row stays reachable.
         let s = screen(work, 1.0);
         let grown = s.resized_rect(rect(100, 10, 312, 214), TALL);

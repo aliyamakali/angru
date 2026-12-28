@@ -21,7 +21,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="../img/icon.png">
 <link rel="stylesheet" href="../style.css">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"angru","description":"Windows 11 görev çubuğuna, kısayollarınızın gruplar halinde durduğu küçük bir pencere ekleyen ücretsiz ve açık kaynak program. Tek tıkla açılır, seçim yapınca kapanır, arka planda çalışmaz.","url":"https://aliyamakali.github.io/angru/tr/","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 11","softwareVersion":"0.2.0","downloadUrl":"https://github.com/aliyamakali/angru/releases/latest","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"screenshot":"https://aliyamakali.github.io/angru/img/tr-sizes.png","author":{"@type":"Person","name":"aliyamakali","url":"https://github.com/aliyamakali"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"angru","description":"Windows 11 görev çubuğuna, kısayollarınızın gruplar halinde durduğu küçük bir pencere ekleyen ücretsiz ve açık kaynak program. Tek tıkla açılır, seçim yapınca kapanır, arka planda çalışmaz.","url":"https://aliyamakali.github.io/angru/tr/","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 11","softwareVersion":"0.2.1","downloadUrl":"https://github.com/aliyamakali/angru/releases/latest","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"screenshot":"https://aliyamakali.github.io/angru/img/tr-taskbar-light.webp","author":{"@type":"Person","name":"aliyamakali","url":"https://github.com/aliyamakali"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Windows 11 görev çubuğunda kısayolları nasıl gruplarım?","acceptedAnswer":{"@type":"Answer","text":"angru’yu kurun, programlarınızı penceresine sürükleyin ve simgesini görev çubuğuna sabitleyin. Artık tek tık bütün grubu gösterir. Birden çok simge için Ayarlar’dan yeni grup oluşturun."}},{"@type":"Question","name":"Neden kapatma (X) düğmesi yok?","acceptedAnswer":{"@type":"Answer","text":"Gerek yok. Bir öğe seçtiğinizde, pencerenin dışına tıkladığınızda, Esc’e bastığınızda ya da görev çubuğu simgesine yeniden tıkladığınızda angru kapanır. Yalnızca 📌 ile sabitlediğiniz pencere, seçim yaptıktan ya da başka yere tıkladıktan sonra açık kalır."}},{"@type":"Question","name":"angru arka planda çalışır mı?","acceptedAnswer":{"@type":"Answer","text":"Hayır. Pencere kapanınca program da sonlanır; bellek ve işlemci kullanmaz. Bildirim alanı simgesi, hizmeti ya da başlangıç kaydı yoktur. Güncelleme denetimi de pencereyle birlikte durur; yalnızca onayladığınız bir güncellemede dosyanın değiştirilmesi önce tamamlanır."}},{"@type":"Question","name":"Başlat menüsünün yerine mi geçer?","acceptedAnswer":{"@type":"Answer","text":"Hayır. angru Başlat menüsüne dokunmaz. Programlara görev çubuğundan ulaşmanın ikinci ve daha küçük bir yolunu sunar."}},{"@type":"Question","name":"Windows görev çubuğunu değiştirir mi?","acceptedAnswer":{"@type":"Answer","text":"Hayır. Sizin sabitlediğiniz sıradan kısayolları kullanır, Windows Gezgini’ni değiştirmez."}},{"@type":"Question","name":"Pencereleri küçültmeden masaüstü kısayollarını açabilir miyim?","acceptedAnswer":{"@type":"Answer","text":"Evet, Masaüstü sekmesiyle. Yalnızca kısayolları gösterir; bütün masaüstü dosyalarını göstermek için Ayarlar’da bir seçenek vardır."}},{"@type":"Question","name":"Kurmadan kullanabilir miyim?","acceptedAnswer":{"@type":"Answer","text":"Evet. Taşınabilir angru.exe, yazma izniniz olan her klasörden çalışır."}},{"@type":"Question","name":"Ücretsiz mi?","acceptedAnswer":{"@type":"Answer","text":"Evet. MIT lisanslı açık kaynak bir programdır."}}]}</script>
 </head>
 <body>
@@ -33,21 +33,38 @@
 <p>angru, Windows 11 görev çubuğuna kısayollarınızın gruplar halinde durduğu küçük bir pencere ekler. Simgesine tıklayın, programı, klasörü ya da siteyi seçin; pencere kapanır.</p>
 <p>Yalnızca ihtiyaç duyduğunuzda, görev çubuğunun kendi penceresi gibi açılır. <strong>Arka planda hiçbir şey çalışmaz.</strong> Pencere kendiliğinden kapandığı için çarpı düğmesi de yoktur.</p>
 <p class="get"><a class="btn" href="https://github.com/aliyamakali/angru/releases/latest/download/angru-setup.exe">Kurulum dosyasını indir</a> <a class="btn alt" href="https://github.com/aliyamakali/angru/releases/latest/download/angru.exe">Taşınabilir exe’yi indir</a></p>
+<p><a href="#pin">Kurduktan sonra: angru’yu görev çubuğuna sabitleyin</a></p>
 <p class="note">64 bit Windows 11 içindir. Yönetici izni gerekmez. Program yaklaşık 1 MB’lık tek bir dosyadır. Dosyalar henüz dijital olarak imzalı değil; bu yüzden ilk açılışta Windows SmartScreen uyarı gösterebilir. İndirdiğiniz dosyayı denetlemek isterseniz SHA-256 değerleri <a href="https://github.com/aliyamakali/angru/releases/latest">sürüm notlarında</a>.</p>
 </div>
-<img src="../img/tr-demo.gif" width="360" height="600" alt="Görev çubuğu simgesine tıklanınca Word, Excel, PowerPoint, Outlook, Chrome ve Hesap Makinesi içeren küçük angru penceresi açılıyor. Masaüstü sekmesi daha uzun açılıyor, exc yazınca Excel bulunuyor ve pencere kapanıyor.">
+<img src="../img/tr-demo.gif" width="400" height="406" alt="Görev çubuğu simgesine tıklanınca Word, Excel, PowerPoint, Outlook, Chrome ve Hesap Makinesi içeren küçük angru penceresi açılıyor. Masaüstü sekmesi daha uzun açılıyor, Başlat Menüsü sekmesi programları A’dan Z’ye listeliyor, exc yazınca Excel bulunuyor ve pencere kapanıyor.">
 </section>
+<section><h2>Görev çubuğunuzda</h2>
+<figure><img src="../img/tr-taskbar-light.webp" width="1860" height="690" alt="Açık temada, sabitlenmiş programlarla dolu Windows 11 görev çubuğu. Simgesinin üstünde açılan küçük angru penceresinde Word, Excel, PowerPoint, Outlook, Chrome ve Hesap Makinesi var."><figcaption>angru penceresini programın kendisi çizdi. Çevresindeki görev çubuğu ve arka plan temsilîdir.</figcaption></figure></section>
 <section><h2>Ne işe yarar</h2>
 <div class="cols">
 <div><h3>Programlar gruplar halinde, tek tık uzakta</h3><p>İş, Medya gibi sekmeler açıp programlarınızı, klasörlerinizi, dosyalarınızı ve sitelerinizi yerleştirin. İsterseniz görev çubuğuna her birinin kendi simgesi olan birden çok grup sabitleyin.</p></div>
-<div><h3>Program bulmanın hızlı yolu</h3><p>Windows Başlat menüsü pek çok iş yapar. angru’nun Başlat Menüsü sekmesi ise yalnızca programlarınızı listeler ve arama kutusu yazmaya hazırdır. Başlat menüsünün yerine geçmez, onu değiştirmez.</p></div>
+<div><h3>Program bulmanın hızlı yolu</h3><p>Windows Başlat menüsü pek çok iş yapar. angru’nun Başlat Menüsü sekmesi ise yalnızca programlarınızı A’dan Z’ye listeler; arama kutusu yazmaya hazırdır. Başlat menüsünün yerine geçmez, onu değiştirmez.</p></div>
 <div><h3>Masaüstüne hızlı erişim</h3><p>Masaüstü sekmesi, öndeki pencereleri küçültmeden masaüstü kısayollarınızı gösterir.</p></div>
 </div></section>
+<section><h2>Kurulum</h2>
+<ul>
+<li><strong>Kurulum dosyası:</strong> <code>angru-setup.exe</code> dosyasını çalıştırın. Yalnızca sizin kullanıcınıza kurulur ve Başlat menüsüne eklenir. Sonra aşağıda gösterildiği gibi sabitleyin.</li>
+<li><strong>Taşınabilir:</strong> <code>angru.exe</code> dosyasını kendine ait bir klasöre koyup çalıştırın. Sabitlemek için Ayarlar’da (⚙) <strong>.lnk Oluştur</strong>’u seçin, açılan klasördeki yeni kısayola sağ tıklayıp <strong>Görev çubuğuna sabitle</strong> deyin.</li>
+<li>Kısayollarınız ve ayarlarınız <code>angru.exe</code> yanındaki <code>data</code> klasöründedir. Taşınabilir sürümü taşırken bütün klasörü taşıyın.</li>
+</ul>
+<h3 id="pin">angru’yu görev çubuğuna sabitleyin</h3>
+<ol>
+<li>Başlat’ı açıp <strong>angru</strong> yazın.</li>
+<li><strong>angru</strong>’ya sağ tıklayıp <strong>Görev çubuğuna sabitle</strong>’yi seçin. Göremezseniz o menünün alt menüsüne bakın.</li>
+<li>angru simgesi artık görev çubuğunda. Kısayollarınızı açmak için tıklayın.</li>
+</ol>
+<img src="../img/tr-pin.webp" width="1632" height="528" loading="lazy" alt="Üç adım: Başlat’a angru yazın, angru’ya sağ tıklayıp Görev çubuğuna sabitle’yi seçin, simge görev çubuğunda">
+<p class="after">Windows bu adımı size bırakır: bir program kendini sabitleyemez.</p></section>
 <section><h2>Çok küçük bir pencere</h2>
 <p>Pencere <strong>çok küçüktür</strong>: %100 ölçekte 212 × 205, yani <strong>1920 × 1080 bir ekranın yaklaşık %2’si</strong>. Normal simge boyutunda altı kısayol sığar.</p>
-<p>Masaüstü ve Başlat Menüsü sekmelerinde daha çok öğe olduğu için pencere 481 yüksekliğe uzar, kendi sekmenize dönünce yine küçülür. İkisini de boyutlandırabilirsiniz; angru her boyutu ayrı hatırlar.</p>
-<img src="../img/tr-sizes.png" width="640" height="580" loading="lazy" alt="Altı kısayollu küçük pencere ve yanında on sekiz kısayollu uzun Masaüstü sekmesi">
-<figure><img src="../img/tr-scale.png" width="1920" height="1080" loading="lazy" alt="1920 × 1080 boş bir alanda gerçek boyutuyla angru penceresi"><figcaption>%100 ölçekte boyut gösterimidir, masaüstü ekran görüntüsü değildir.</figcaption></figure></section>
+<p>Masaüstü ve Başlat Menüsü sekmelerinde daha çok öğe olduğu için pencere uzar (yükseklik 481 ve 564), kendi sekmenize dönünce yine küçülür. Üçünü de boyutlandırabilirsiniz; angru her boyutu ayrı hatırlar.</p>
+<picture><source media="(prefers-color-scheme:dark)" srcset="../img/tr-views-dark.webp"><img src="../img/tr-views-light.webp" width="1440" height="1056" loading="lazy" alt="Yan yana üç angru penceresi: altı kısayollu küçük pencere, simgeli uzun Masaüstü sekmesi ve A’dan Z’ye uzun liste halindeki Başlat Menüsü sekmesi"></picture>
+<figure><img src="../img/tr-scale.webp" width="1920" height="1080" loading="lazy" alt="1920 × 1080 bir ekranın görev çubuğu üstünde küçük angru penceresi"><figcaption>%100 ölçekte boyut gösterimidir.</figcaption></figure></section>
 <section><h2>Nasıl çalışır</h2>
 <ul>
 <li><strong>Açın:</strong> görev çubuğundaki angru simgesine tıklayın.</li>
@@ -66,13 +83,8 @@
 <li>Bu Bilgisayar, Belgeler, Ağ, Geri Dönüşüm Kutusu, İndirilenler ve Denetim Masası için köşe düğmeleri</li>
 <li>Açık ve koyu tema, yüksek çözünürlüklü ekranlarda net görüntü</li>
 <li>Windows dilinize göre seçilen 19 dil</li>
-</ul></section>
-<section><h2>Kurulum</h2>
-<ul>
-<li><strong>Kurulum dosyası:</strong> <code>angru-setup.exe</code> dosyasını çalıştırın. Yalnızca sizin kullanıcınıza kurulur ve Başlat menüsüne eklenir. Orada sağ tıklayıp <strong>Görev çubuğuna sabitle</strong>’yi seçin.</li>
-<li><strong>Taşınabilir:</strong> <code>angru.exe</code> dosyasını kendine ait bir klasöre koyup çalıştırın. Sabitlemek için Ayarlar’da (⚙) <strong>.lnk Oluştur</strong>’u seçin, açılan klasördeki yeni kısayola sağ tıklayıp <strong>Görev çubuğuna sabitle</strong> deyin.</li>
-<li>Kısayollarınız ve ayarlarınız <code>angru.exe</code> yanındaki <code>data</code> klasöründedir. Taşınabilir sürümü taşırken bütün klasörü taşıyın.</li>
-</ul></section>
+</ul>
+<figure><img src="../img/tr-taskbar-dark.webp" width="1860" height="690" loading="lazy" alt="Aynı görev çubuğu ve angru penceresi koyu temada"><figcaption>Koyu tema. angru Windows ayarınıza uyar; isterseniz temayı Ayarlar’dan siz seçersiniz.</figcaption></figure></section>
 <section><h2>Güncelleme ve kaldırma</h2>
 <p>angru, penceresi açıkken GitHub’da yeni sürüm olup olmadığına günde en fazla bir kez bakar. Varsa pencerede bir düğme çıkar; yalnızca siz onaylarsanız kurar. Kısayollarınız ve ayarlarınız korunur.</p>
 <p>Kaldırmak için Windows’ta <strong>Ayarlar &gt; Uygulamalar</strong>’ı kullanın; kısayollarınızın ve ayarlarınızın da silinip silinmeyeceği sorulur. Taşınabilir sürümde klasörü silin. Görev çubuğundaki sabitlemeyi de kaldırın.</p></section>

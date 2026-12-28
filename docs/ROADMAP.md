@@ -9,7 +9,7 @@
 - Lazy-loaded Desktop tab with `mtime` caching
 - Toggleable corner system shortcuts (This PC, Documents, Network, Recycle Bin, Downloads, Control Panel)
 - 19 languages with OS auto-detection
-- Small default window, taller on the Desktop and Start Menu tabs
+- Small default window, taller on the Desktop and Start Menu tabs; the Start Menu tab is an A to Z list
 - Update check and installation from GitHub Releases, per-user installer
 - Native Win32 settings, item editor, and input dialogs
 

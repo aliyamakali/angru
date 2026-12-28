@@ -10,25 +10,45 @@ It opens on demand, like a flyout of the taskbar itself. **Nothing runs in the b
 
 For 64-bit Windows 11. No administrator rights needed. The program is a single file of about 1 MB. The files are not code-signed yet, so Windows SmartScreen may warn you on the first start. SHA-256 values are in the [release notes](https://github.com/aliyamakali/angru/releases/latest) if you want to check your download.
 
-<img src="docs/img/en-demo.gif" width="360" alt="Clicking the taskbar icon opens a small angru window with Word, Excel, PowerPoint, Outlook, Chrome and Calculator. The Desktop tab opens taller, typing exc finds Excel, and the window closes.">
+<img src="docs/img/en-taskbar-light.webp" width="820" alt="Windows 11 taskbar in the light theme with pinned programs. The small angru window is open above its icon and shows Word, Excel, PowerPoint, Outlook, Chrome and Calculator.">
+
+*The angru window is drawn by the program itself. The taskbar and background around it are an illustration.*
+
+<img src="docs/img/en-demo.gif" width="420" alt="Clicking the taskbar icon opens a small angru window with Word, Excel, PowerPoint, Outlook, Chrome and Calculator. The Desktop tab opens taller, the Start Menu tab lists programs from A to Z, typing exc finds Excel, and the window closes.">
 
 ## What it is good for
 
 - **Programs in groups, one click away.** Make tabs such as Work or Media and put your programs, folders, files and websites in them. You can also pin several groups to the taskbar, each with its own icon.
-- **A quick way to find a program.** The Windows Start menu does many things. angru has a Start Menu tab that only lists your programs, with a search box ready to type in. It does not replace or change the Start menu.
+- **A quick way to find a program.** The Windows Start menu does many things. angru has a Start Menu tab that only lists your programs, from A to Z, with a search box ready to type in. It does not replace or change the Start menu.
 - **Fast access to the desktop.** The Desktop tab shows your desktop shortcuts without minimizing the windows in front of them.
+
+## Install
+
+- **Installer:** run `angru-setup.exe`. It installs for your user only and adds angru to the Start menu. Then pin it as shown below.
+- **Portable:** put `angru.exe` in a folder of its own and run it. To pin it, open Settings (⚙), choose **Create .lnk**, then right-click the new shortcut in the folder that opens and choose **Pin to taskbar**.
+- Your shortcuts and settings are in the `data` folder next to `angru.exe`. To move a portable copy, move the whole folder.
+
+### Pin angru to the taskbar
+
+1. Open Start and type **angru**.
+2. Right-click **angru** and choose **Pin to taskbar**. If you do not see it, look in the submenu of that menu.
+3. The angru icon is now on the taskbar. Click it to open your shortcuts.
+
+<img src="docs/img/en-pin.webp" width="820" alt="Three steps: type angru in Start, right-click angru and choose Pin to taskbar, and the icon is on the taskbar">
+
+Windows leaves this step to you: a program cannot pin itself.
 
 ## A very small window
 
 The window is **very small**: 212 × 205 at 100% scaling, which is about **2% of a 1920 × 1080 screen**. That fits six shortcuts at the normal icon size.
 
-The Desktop and Start Menu tabs hold more, so there the window grows to 481 high and shrinks again when you go back. You can resize both, and angru remembers each size.
+The Desktop and Start Menu tabs hold more, so the window grows there, to 481 and 564 high, and shrinks again when you go back. You can resize each of the three, and angru remembers the sizes.
 
-<img src="docs/img/en-sizes.png" width="640" alt="The small window with six shortcuts next to the taller Desktop tab with eighteen">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/en-views-dark.webp"><img src="docs/img/en-views-light.webp" width="720" alt="Three angru windows side by side: the small one with six shortcuts, the taller Desktop tab with icons, and the Start Menu tab as a tall list from A to Z"></picture>
 
-<img src="docs/img/en-scale.png" width="640" alt="The angru window drawn at true size on an empty 1920 × 1080 area">
+<img src="docs/img/en-scale.webp" width="720" alt="The small angru window above the taskbar of a 1920 × 1080 screen">
 
-*Size illustration at 100% scaling, not a desktop screenshot.*
+*Size illustration at 100% scaling.*
 
 ## How it works
 
@@ -49,11 +69,9 @@ The Desktop and Start Menu tabs hold more, so there the window grows to 481 high
 - Light and dark theme, sharp on high-resolution screens
 - 19 languages, chosen from your Windows language
 
-## Install
+<img src="docs/img/en-taskbar-dark.webp" width="820" alt="The same taskbar and angru window in the dark theme">
 
-- **Installer:** run `angru-setup.exe`. It installs for your user only and adds angru to the Start menu. Right-click it there and choose **Pin to taskbar**.
-- **Portable:** put `angru.exe` in a folder of its own and run it. To pin it, open Settings (⚙), choose **Create .lnk**, then right-click the new shortcut in the folder that opens and choose **Pin to taskbar**.
-- Your shortcuts and settings are in the `data` folder next to `angru.exe`. To move a portable copy, move the whole folder.
+*The dark theme. angru follows your Windows setting, or you choose the theme in Settings.*
 
 ## Update and uninstall
 

@@ -10,25 +10,45 @@ Yalnızca ihtiyaç duyduğunuzda, görev çubuğunun kendi penceresi gibi açıl
 
 64 bit Windows 11 içindir. Yönetici izni gerekmez. Program yaklaşık 1 MB’lık tek bir dosyadır. Dosyalar henüz dijital olarak imzalı değil; bu yüzden ilk açılışta Windows SmartScreen uyarı gösterebilir. İndirdiğiniz dosyayı denetlemek isterseniz SHA-256 değerleri [sürüm notlarında](https://github.com/aliyamakali/angru/releases/latest).
 
-<img src="docs/img/tr-demo.gif" width="360" alt="Görev çubuğu simgesine tıklanınca Word, Excel, PowerPoint, Outlook, Chrome ve Hesap Makinesi içeren küçük angru penceresi açılıyor. Masaüstü sekmesi daha uzun açılıyor, exc yazınca Excel bulunuyor ve pencere kapanıyor.">
+<img src="docs/img/tr-taskbar-light.webp" width="820" alt="Açık temada, sabitlenmiş programlarla dolu Windows 11 görev çubuğu. Simgesinin üstünde açılan küçük angru penceresinde Word, Excel, PowerPoint, Outlook, Chrome ve Hesap Makinesi var.">
+
+*angru penceresini programın kendisi çizdi. Çevresindeki görev çubuğu ve arka plan temsilîdir.*
+
+<img src="docs/img/tr-demo.gif" width="420" alt="Görev çubuğu simgesine tıklanınca Word, Excel, PowerPoint, Outlook, Chrome ve Hesap Makinesi içeren küçük angru penceresi açılıyor. Masaüstü sekmesi daha uzun açılıyor, Başlat Menüsü sekmesi programları A’dan Z’ye listeliyor, exc yazınca Excel bulunuyor ve pencere kapanıyor.">
 
 ## Ne işe yarar
 
 - **Programlar gruplar halinde, tek tık uzakta.** İş, Medya gibi sekmeler açıp programlarınızı, klasörlerinizi, dosyalarınızı ve sitelerinizi yerleştirin. İsterseniz görev çubuğuna her birinin kendi simgesi olan birden çok grup sabitleyin.
-- **Program bulmanın hızlı yolu.** Windows Başlat menüsü pek çok iş yapar. angru’nun Başlat Menüsü sekmesi ise yalnızca programlarınızı listeler ve arama kutusu yazmaya hazırdır. Başlat menüsünün yerine geçmez, onu değiştirmez.
+- **Program bulmanın hızlı yolu.** Windows Başlat menüsü pek çok iş yapar. angru’nun Başlat Menüsü sekmesi ise yalnızca programlarınızı A’dan Z’ye listeler; arama kutusu yazmaya hazırdır. Başlat menüsünün yerine geçmez, onu değiştirmez.
 - **Masaüstüne hızlı erişim.** Masaüstü sekmesi, öndeki pencereleri küçültmeden masaüstü kısayollarınızı gösterir.
+
+## Kurulum
+
+- **Kurulum dosyası:** `angru-setup.exe` dosyasını çalıştırın. Yalnızca sizin kullanıcınıza kurulur ve Başlat menüsüne eklenir. Sonra aşağıda gösterildiği gibi sabitleyin.
+- **Taşınabilir:** `angru.exe` dosyasını kendine ait bir klasöre koyup çalıştırın. Sabitlemek için Ayarlar’da (⚙) **.lnk Oluştur**’u seçin, açılan klasördeki yeni kısayola sağ tıklayıp **Görev çubuğuna sabitle** deyin.
+- Kısayollarınız ve ayarlarınız `angru.exe` yanındaki `data` klasöründedir. Taşınabilir sürümü taşırken bütün klasörü taşıyın.
+
+### angru’yu görev çubuğuna sabitleyin
+
+1. Başlat’ı açıp **angru** yazın.
+2. **angru**’ya sağ tıklayıp **Görev çubuğuna sabitle**’yi seçin. Göremezseniz o menünün alt menüsüne bakın.
+3. angru simgesi artık görev çubuğunda. Kısayollarınızı açmak için tıklayın.
+
+<img src="docs/img/tr-pin.webp" width="820" alt="Üç adım: Başlat’a angru yazın, angru’ya sağ tıklayıp Görev çubuğuna sabitle’yi seçin, simge görev çubuğunda">
+
+Windows bu adımı size bırakır: bir program kendini sabitleyemez.
 
 ## Çok küçük bir pencere
 
 Pencere **çok küçüktür**: %100 ölçekte 212 × 205, yani **1920 × 1080 bir ekranın yaklaşık %2’si**. Normal simge boyutunda altı kısayol sığar.
 
-Masaüstü ve Başlat Menüsü sekmelerinde daha çok öğe olduğu için pencere 481 yüksekliğe uzar, kendi sekmenize dönünce yine küçülür. İkisini de boyutlandırabilirsiniz; angru her boyutu ayrı hatırlar.
+Masaüstü ve Başlat Menüsü sekmelerinde daha çok öğe olduğu için pencere uzar (yükseklik 481 ve 564), kendi sekmenize dönünce yine küçülür. Üçünü de boyutlandırabilirsiniz; angru her boyutu ayrı hatırlar.
 
-<img src="docs/img/tr-sizes.png" width="640" alt="Altı kısayollu küçük pencere ve yanında on sekiz kısayollu uzun Masaüstü sekmesi">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/tr-views-dark.webp"><img src="docs/img/tr-views-light.webp" width="720" alt="Yan yana üç angru penceresi: altı kısayollu küçük pencere, simgeli uzun Masaüstü sekmesi ve A’dan Z’ye uzun liste halindeki Başlat Menüsü sekmesi"></picture>
 
-<img src="docs/img/tr-scale.png" width="640" alt="1920 × 1080 boş bir alanda gerçek boyutuyla angru penceresi">
+<img src="docs/img/tr-scale.webp" width="720" alt="1920 × 1080 bir ekranın görev çubuğu üstünde küçük angru penceresi">
 
-*%100 ölçekte boyut gösterimidir, masaüstü ekran görüntüsü değildir.*
+*%100 ölçekte boyut gösterimidir.*
 
 ## Nasıl çalışır
 
@@ -49,11 +69,9 @@ Masaüstü ve Başlat Menüsü sekmelerinde daha çok öğe olduğu için pencer
 - Açık ve koyu tema, yüksek çözünürlüklü ekranlarda net görüntü
 - Windows dilinize göre seçilen 19 dil
 
-## Kurulum
+<img src="docs/img/tr-taskbar-dark.webp" width="820" alt="Aynı görev çubuğu ve angru penceresi koyu temada">
 
-- **Kurulum dosyası:** `angru-setup.exe` dosyasını çalıştırın. Yalnızca sizin kullanıcınıza kurulur ve Başlat menüsüne eklenir. Orada sağ tıklayıp **Görev çubuğuna sabitle**’yi seçin.
-- **Taşınabilir:** `angru.exe` dosyasını kendine ait bir klasöre koyup çalıştırın. Sabitlemek için Ayarlar’da (⚙) **.lnk Oluştur**’u seçin, açılan klasördeki yeni kısayola sağ tıklayıp **Görev çubuğuna sabitle** deyin.
-- Kısayollarınız ve ayarlarınız `angru.exe` yanındaki `data` klasöründedir. Taşınabilir sürümü taşırken bütün klasörü taşıyın.
+*Koyu tema. angru Windows ayarınıza uyar; isterseniz temayı Ayarlar’dan siz seçersiniz.*
 
 ## Güncelleme ve kaldırma
 

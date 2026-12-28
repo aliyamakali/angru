@@ -428,7 +428,8 @@ impl Renderer {
             p.pill_bg
         };
         fill_round_rect(rt, brush, lay.settings_btn_rect, 5.0, set_bg);
-        draw_text(rt, brush, "⚙️", &self.fmt_emoji_xs, lay.settings_btn_rect, p.text_primary, true);
+        // The color glyph is nearly invisible on the light theme.
+        draw_text(rt, brush, "⚙", &self.fmt_emoji_xs, lay.settings_btn_rect, p.text_primary, ctx.dark_mode);
     }
 
     /// Row 2: Full-width compact search box.
@@ -516,7 +517,7 @@ impl Renderer {
     ) {
         let lay = ctx.layout;
         let count_w = lay.search_toggle_rect.x - 10.0;
-        if count_w >= 44.0 {
+        if count_w >= 64.0 {
             let count_str = format!("{} {}", lay.tiles.len(), ctx.strings.items_count_label);
             let count_rect = RectF::new(8.0, lay.sub_bar_rect.y, count_w, lay.sub_bar_rect.h);
             draw_text(rt, brush, &count_str, &self.fmt_ui_bold, count_rect, p.text_secondary, false);

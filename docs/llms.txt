@@ -3,9 +3,10 @@
 > angru adds a small window with your shortcuts in groups to the Windows 11 taskbar. Click its icon, pick a program, folder or website, and the window closes. It opens on demand, like a flyout of the taskbar itself. Nothing runs in the background, and because the window closes on its own there is no X button.
 
 - Programs in groups, one click away: Make tabs such as Work or Media and put your programs, folders, files and websites in them. You can also pin several groups to the taskbar, each with its own icon.
-- A quick way to find a program: The Windows Start menu does many things. angru has a Start Menu tab that only lists your programs, with a search box ready to type in. It does not replace or change the Start menu.
+- A quick way to find a program: The Windows Start menu does many things. angru has a Start Menu tab that only lists your programs, from A to Z, with a search box ready to type in. It does not replace or change the Start menu.
 - Fast access to the desktop: The Desktop tab shows your desktop shortcuts without minimizing the windows in front of them.
 - Size: The window is very small: 212 × 205 at 100% scaling, which is about 2% of a 1920 × 1080 screen. That fits six shortcuts at the normal icon size.
+- After installing: Open Start and type angru. Right-click angru and choose Pin to taskbar. If you do not see it, look in the submenu of that menu. The angru icon is now on the taskbar. Click it to open your shortcuts.
 - System: 64-bit Windows 11. Free and open source (MIT). One program file of about 1 MB, as an installer or a portable exe. The files are not code-signed.
 - Languages: 19, including English and Turkish.
 - Privacy: angru has no account, no ads and no tracking. The only thing it does online is the update check: it asks GitHub for the latest version number, and downloads the new version if you agree. As with any web request, GitHub sees your IP address, plus the angru version.

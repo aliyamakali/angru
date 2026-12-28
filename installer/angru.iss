@@ -40,6 +40,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [CustomMessages]
+en.PinToTaskbar=angru is installed. One step is left: pin it to the taskbar.%n%n1. Open Start and type angru.%n2. Right-click angru and choose "Pin to taskbar".
+tr.PinToTaskbar=angru kuruldu. Son bir adım kaldı: görev çubuğuna sabitleyin.%n%n1. Başlat'ı açıp angru yazın.%n2. angru'ya sağ tıklayıp "Görev çubuğuna sabitle" seçeneğini seçin.
 en.DeleteData=Do you also want to delete your angru shortcuts and settings?%n%nChoose No to keep them for a later installation.
 tr.DeleteData=angru kısayollarınız ve ayarlarınız da silinsin mi?%n%nDaha sonra yeniden kurarsanız kullanmak için Hayır'ı seçin.
 
@@ -47,6 +49,9 @@ tr.DeleteData=angru kısayollarınız ve ayarlarınız da silinsin mi?%n%nDaha s
 ; data\ is created by angru itself next to the exe and is never part of the installer.
 Source: "{#ExePath}"; DestDir: "{app}"; DestName: "angru.exe"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+
+; Pictures for the last page, one per language in [Languages]. Drawn at 100% and 200% scaling.
+Source: "pin-*.png"; Flags: dontcopy
 
 [Icons]
 Name: "{userprograms}\angru"; Filename: "{app}\angru.exe"; WorkingDir: "{app}"; AppUserModelID: "angru.group.main"
@@ -60,6 +65,37 @@ Type: files; Name: "{app}\angru-update-*.tmp"
 Type: files; Name: "{app}\angru-old-*.tmp"
 
 [Code]
+var
+  PinImage: TBitmapImage;
+
+{ Windows does not let a program pin itself to the taskbar, so the last page shows how to do it. }
+procedure InitializeWizard;
+var
+  FileName: String;
+begin
+  FileName := 'pin-' + ActiveLanguage + '-100.png';
+  if ScaleX(100) > 100 then
+    FileName := 'pin-' + ActiveLanguage + '-200.png';
+  ExtractTemporaryFile(FileName);
+
+  PinImage := TBitmapImage.Create(WizardForm);
+  PinImage.Parent := WizardForm.FinishedPage;
+  PinImage.SetBounds(ScaleX(40), ScaleY(136), ScaleX(417), ScaleY(140));
+  PinImage.Stretch := True;
+  PinImage.PngImage.LoadFromFile(ExpandConstant('{tmp}\') + FileName);
+  WizardForm.WizardBitmapImage2.Visible := False;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID <> wpFinished then
+    Exit;
+  WizardForm.FinishedHeadingLabel.SetBounds(ScaleX(40), ScaleY(12), ScaleX(417), ScaleY(28));
+  WizardForm.FinishedLabel.SetBounds(ScaleX(40), ScaleY(44), ScaleX(417), ScaleY(88));
+  WizardForm.FinishedLabel.Caption := CustomMessage('PinToTaskbar');
+  WizardForm.RunList.SetBounds(ScaleX(40), ScaleY(284), ScaleX(417), ScaleY(26));
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;

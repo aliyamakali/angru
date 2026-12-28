@@ -34,6 +34,7 @@ use crate::desktop::{DesktopCache, StartMenuCache};
 use crate::i18n::{get_strings, Strings};
 use crate::icons::composite::rebuild_group_ico;
 use crate::icons::IconCache;
+use crate::model::config::TabKind;
 use crate::model::storage::{
     build_grouped_sections, filter_and_sort_indices, normalize_for_search, reorder_item,
     GroupedSection,
@@ -83,6 +84,14 @@ impl ActiveTab {
             ActiveTab::User(i) => TabSlot::User(i),
             ActiveTab::Desktop => TabSlot::Desktop,
             ActiveTab::StartMenu => TabSlot::StartMenu,
+        }
+    }
+
+    fn kind(self) -> TabKind {
+        match self {
+            ActiveTab::User(_) => TabKind::User,
+            ActiveTab::Desktop => TabKind::Desktop,
+            ActiveTab::StartMenu => TabKind::StartMenu,
         }
     }
 
@@ -331,10 +340,7 @@ impl AppState {
                 .and_then(|t| t.view_mode)
                 .unwrap_or(self.config.view_mode),
             ActiveTab::Desktop => self.config.desktop_view_mode.unwrap_or(self.config.view_mode),
-            ActiveTab::StartMenu => self
-                .config
-                .start_menu_view_mode
-                .unwrap_or(self.config.view_mode),
+            ActiveTab::StartMenu => self.config.start_menu_view(),
         }
     }
 
@@ -366,10 +372,7 @@ impl AppState {
                 .config
                 .desktop_sort_mode
                 .unwrap_or(self.config.default_sort),
-            ActiveTab::StartMenu => self
-                .config
-                .start_menu_sort_mode
-                .unwrap_or(self.config.default_sort),
+            ActiveTab::StartMenu => self.config.start_menu_sort(),
         }
     }
 
@@ -1418,14 +1421,14 @@ impl AppState {
             return;
         };
         if before.is_some_and(|b| b != size) {
-            self.config.set_window_size(self.active_tab.is_virtual(), size);
+            self.config.set_window_size(self.active_tab.kind(), size);
             let _ = self.paths.save_config(&self.config);
         }
     }
 
     /// The Desktop and Start Menu tabs use a taller window than the user's own tabs.
     fn fit_window_to_tab(&mut self) {
-        let size = self.config.window_size(self.active_tab.is_virtual());
+        let size = self.config.window_size(self.active_tab.kind());
         let mut cur = RECT::default();
         if unsafe { GetWindowRect(self.hwnd, &mut cur) }.is_err() {
             return;
@@ -1527,7 +1530,7 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
         let _ = RegisterClassW(&wc);
 
         let initial_tab = resolve_saved_active_tab(&group, &config);
-        let rect = compute_flyout_rect(config.window_size(initial_tab.is_virtual()));
+        let rect = compute_flyout_rect(config.window_size(initial_tab.kind()));
         let w_px = (rect.right - rect.left).max(185);
         let h_px = (rect.bottom - rect.top).max(180);
         let title_w = to_wide_null(&window_title_for_group(&group.id));

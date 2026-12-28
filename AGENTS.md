@@ -29,7 +29,7 @@ angru/
 ├── build.rs                  # Generates default ICO & embeds manifest/icon via rc.exe
 ├── assets/
 │   └── angru.manifest        # PerMonitorV2 DPI + Common Controls v6
-├── installer/angru.iss       # Per-user installer (Inno Setup 6)
+├── installer/                # Per-user installer (Inno Setup 6), pictures of its last page
 ├── .github/workflows/        # Builds and tests both downloads for a version tag
 ├── docs/                     # Also the website (GitHub Pages): index.html, tr/, llms.txt, img/
 │   ├── ARCHITECTURE.md       # Deep technical design
@@ -71,9 +71,10 @@ cargo build --release           # Build stripped LTO release binary
 ```
 
 ## 6. Conventions for Extending `angru`
-- **Window size:** The user's own tabs open at 3 x 2 tiles, the Desktop and Start Menu tabs taller. Both defaults come from the constants in `src/ui/layout.rs`; sizes the user sets are saved separately.
+- **Window size:** The user's own tabs open at 3 x 2 tiles, the Desktop tab taller, and the Start Menu tab taller still, as an A to Z list. The defaults come from the constants in `src/ui/layout.rs`; sizes the user sets are saved separately.
 - **Search:** Match names with `fold_for_search`; `normalize_for_search` is for sorting and duplicate checks.
 - **Release:** Raise the version in `Cargo.toml`, push a tag such as `v0.2.0`, check the draft release, then publish it. Keep the names `angru.exe` and `angru-setup.exe`: the updater looks for `angru.exe`.
+- **Installer's last page:** It shows how to pin angru, with `installer/pin-<language>-<100|200>.png`. The release workflow saves a picture of the page as `installer-pictures`: look at it before publishing.
 - **Adding a language:** Add a `pub const XX: Strings = Strings { ... };` in `src/i18n/`, register it in `LANGUAGES`, and map its Win32 `LANG_*` constant in `detect_system_lang()`. The compiler enforces 100% key coverage.
 - **Adding a UI element:** Put all rectangle math and hit-testing inside `src/ui/layout.rs` so it remains unit-testable without creating a window.
 - **Opening modal UI (menus/dialogs/pickers):** Always set `state.modal_open = true` before opening and restore it to `false` (followed by `SetForegroundWindow(hwnd)`) afterward so `WM_ACTIVATE(WA_INACTIVE)` does not prematurely close the flyout.

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ui::layout::{DEFAULT_WINDOW_SIZE, TALL_WINDOW_HEIGHT};
+use crate::ui::layout::{DEFAULT_WINDOW_SIZE, START_MENU_WINDOW_HEIGHT, TALL_WINDOW_HEIGHT};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -168,8 +168,12 @@ pub struct AppConfig {
     pub tile_size: TileSize,
     pub window_width: i32,
     pub window_height: i32,
-    /// Size the user chose for the Desktop and Start Menu tabs; `None` until they resize there.
+    /// Size the user chose in version 0.2.0 for the Desktop and Start Menu tabs together.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tall_window_size: Option<(i32, i32)>,
+    /// Sizes the user chose on the Desktop and the Start Menu tab; `None` until they resize there.
+    pub desktop_window_size: Option<(i32, i32)>,
+    pub start_menu_window_size: Option<(i32, i32)>,
     pub system_shortcuts: SystemShortcutsConfig,
 }
 
@@ -198,30 +202,55 @@ impl Default for AppConfig {
             window_width: DEFAULT_WINDOW_SIZE.0,
             window_height: DEFAULT_WINDOW_SIZE.1,
             tall_window_size: None,
+            desktop_window_size: None,
+            start_menu_window_size: None,
             system_shortcuts: SystemShortcutsConfig::default(),
         }
     }
 }
 
+/// The kinds of tab that have their own window size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabKind {
+    User,
+    Desktop,
+    StartMenu,
+}
+
 impl AppConfig {
-    /// Logical window size. `tall` is for the Desktop and Start Menu tabs, which list more items.
-    pub fn window_size(&self, tall: bool) -> (i32, i32) {
-        if !tall {
-            return (self.window_width, self.window_height);
+    /// Logical window size for a kind of tab.
+    pub fn window_size(&self, tab: TabKind) -> (i32, i32) {
+        let taller = |height: i32| (self.window_width, self.window_height.max(height));
+        match tab {
+            TabKind::User => (self.window_width, self.window_height),
+            TabKind::Desktop => self
+                .desktop_window_size
+                .or(self.tall_window_size)
+                .unwrap_or(taller(TALL_WINDOW_HEIGHT)),
+            TabKind::StartMenu => self
+                .start_menu_window_size
+                .or(self.tall_window_size)
+                .unwrap_or(taller(START_MENU_WINDOW_HEIGHT)),
         }
-        self.tall_window_size.unwrap_or((
-            self.window_width,
-            self.window_height.max(TALL_WINDOW_HEIGHT),
-        ))
     }
 
-    /// Remembers a size the user set, separately for the two kinds of tab.
-    pub fn set_window_size(&mut self, tall: bool, size: (i32, i32)) {
-        if tall {
-            self.tall_window_size = Some(size);
-        } else {
-            (self.window_width, self.window_height) = size;
+    /// Remembers a size the user set, separately for each kind of tab.
+    pub fn set_window_size(&mut self, tab: TabKind, size: (i32, i32)) {
+        match tab {
+            TabKind::User => (self.window_width, self.window_height) = size,
+            TabKind::Desktop => self.desktop_window_size = Some(size),
+            TabKind::StartMenu => self.start_menu_window_size = Some(size),
         }
+    }
+
+    /// The Start Menu tab is a list unless the user chose another view on that tab.
+    pub fn start_menu_view(&self) -> ViewMode {
+        self.start_menu_view_mode.unwrap_or(ViewMode::List)
+    }
+
+    /// The Start Menu tab is sorted A–Z unless the user chose another order on that tab.
+    pub fn start_menu_sort(&self) -> SortMode {
+        self.start_menu_sort_mode.unwrap_or(SortMode::Alphabetical)
     }
 }
 
@@ -231,19 +260,56 @@ mod tests {
 
     #[test]
     fn window_sizes_are_remembered_separately() {
+        use TabKind::*;
         let mut config = AppConfig::default();
-        assert_eq!(config.window_size(false), DEFAULT_WINDOW_SIZE);
-        assert_eq!(config.window_size(true), (DEFAULT_WINDOW_SIZE.0, TALL_WINDOW_HEIGHT));
+        assert_eq!(config.window_size(User), DEFAULT_WINDOW_SIZE);
+        assert_eq!(config.window_size(Desktop), (DEFAULT_WINDOW_SIZE.0, TALL_WINDOW_HEIGHT));
+        assert_eq!(
+            config.window_size(StartMenu),
+            (DEFAULT_WINDOW_SIZE.0, START_MENU_WINDOW_HEIGHT)
+        );
 
-        config.set_window_size(false, (300, 250));
-        assert_eq!(config.window_size(true), (300, TALL_WINDOW_HEIGHT));
-        config.set_window_size(true, (280, 600));
-        assert_eq!(config.window_size(false), (300, 250));
+        config.set_window_size(User, (300, 250));
+        assert_eq!(config.window_size(Desktop), (300, TALL_WINDOW_HEIGHT));
+        config.set_window_size(Desktop, (280, 600));
+        assert_eq!(config.window_size(StartMenu), (300, START_MENU_WINDOW_HEIGHT));
+        config.set_window_size(StartMenu, (260, 700));
 
         let json = serde_json::to_string(&config).expect("json");
         let loaded: AppConfig = serde_json::from_str(&json).expect("config");
-        assert_eq!(loaded.window_size(true), (280, 600));
-        assert_eq!(loaded.window_size(false), (300, 250));
+        assert_eq!(loaded.window_size(User), (300, 250));
+        assert_eq!(loaded.window_size(Desktop), (280, 600));
+        assert_eq!(loaded.window_size(StartMenu), (260, 700));
+    }
+
+    #[test]
+    fn size_chosen_in_version_0_2_0_applies_to_both_tall_tabs() {
+        use TabKind::*;
+        let old = r#"{"window_width":212,"window_height":205,"tall_window_size":[250,640]}"#;
+        let mut config: AppConfig = serde_json::from_str(old).expect("config");
+        assert_eq!(config.window_size(Desktop), (250, 640));
+        assert_eq!(config.window_size(StartMenu), (250, 640));
+        config.set_window_size(Desktop, (300, 500));
+        assert_eq!(config.window_size(StartMenu), (250, 640));
+    }
+
+    #[test]
+    fn start_menu_tab_is_an_alphabetical_list_unless_the_user_chose_otherwise() {
+        let default = AppConfig::default();
+        assert_eq!(default.start_menu_view(), ViewMode::List);
+        assert_eq!(default.start_menu_sort(), SortMode::Alphabetical);
+        assert_eq!(default.view_mode, ViewMode::Grid);
+
+        // Never changed on that tab: the general defaults do not count as a choice.
+        let old = r#"{"view_mode":"grid","default_sort":"most_recent","start_menu_view_mode":null}"#;
+        let config: AppConfig = serde_json::from_str(old).expect("config");
+        assert_eq!(config.start_menu_view(), ViewMode::List);
+        assert_eq!(config.start_menu_sort(), SortMode::Alphabetical);
+
+        let chosen = r#"{"start_menu_view_mode":"grid","start_menu_sort_mode":"most_recent"}"#;
+        let config: AppConfig = serde_json::from_str(chosen).expect("config");
+        assert_eq!(config.start_menu_view(), ViewMode::Grid);
+        assert_eq!(config.start_menu_sort(), SortMode::MostRecent);
     }
 
     #[test]
@@ -251,8 +317,8 @@ mod tests {
         let old = r#"{"language":"tr","theme":"light","window_width":390,"window_height":360}"#;
         let config: AppConfig = serde_json::from_str(old).expect("config");
         assert_eq!((config.language.as_str(), config.theme), ("tr", ThemeMode::Light));
-        assert_eq!(config.window_size(false), (390, 360));
-        assert_eq!(config.window_size(true), (390, TALL_WINDOW_HEIGHT));
+        assert_eq!(config.window_size(TabKind::User), (390, 360));
+        assert_eq!(config.window_size(TabKind::Desktop), (390, TALL_WINDOW_HEIGHT));
         assert!(config.check_updates);
     }
 }
