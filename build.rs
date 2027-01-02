@@ -18,6 +18,9 @@ fn main() {
         // Only the updater needs these, so do not load them at startup.
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:winhttp.dll");
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:bcrypt.dll");
+        // Only dialogs need these.
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:comctl32.dll");
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:comdlg32.dll");
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
 

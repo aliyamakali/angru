@@ -90,11 +90,13 @@ impl DataPaths {
     }
 
     pub fn ensure_dirs(&self) -> io::Result<()> {
-        fs::create_dir_all(&self.groups_dir)?;
-        fs::create_dir_all(&self.icons_cache_dir)?;
-        fs::create_dir_all(&self.group_icons_dir)?;
-        fs::create_dir_all(&self.links_dir)?;
-        fs::create_dir_all(&self.shortcuts_dir)?;
+        let dirs = [&self.groups_dir, &self.icons_cache_dir, &self.group_icons_dir, &self.links_dir, &self.shortcuts_dir];
+        for dir in dirs {
+            // Asking first is cheaper than creating a folder that is there.
+            if !dir.is_dir() {
+                fs::create_dir_all(dir)?;
+            }
+        }
         Ok(())
     }
 

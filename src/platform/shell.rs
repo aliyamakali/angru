@@ -116,7 +116,7 @@ pub fn launch_item(item: &ShortcutItem) {
 }
 
 /// Full path, so an `explorer.exe` planted in the current folder is never started instead.
-fn explorer_path() -> String {
+pub(super) fn explorer_path() -> String {
     let mut buf = [0u16; MAX_PATH as usize];
     let len = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
     if len == 0 || len >= buf.len() {
@@ -388,10 +388,10 @@ fn keep_shortcut_file(path: &Path, id: &str, ext: &str, links_dir: Option<&Path>
     path.to_string_lossy().to_string()
 }
 
-/// File name for a group's shortcut. Characters that Windows does not allow, or that would lead
-/// to another folder or stream, are replaced; the unique group id then keeps the names apart.
-pub fn lnk_file_name(group_name: &str, group_id: &str) -> String {
-    let clean: String = group_name
+/// A name without the characters that Windows does not allow or that would lead to another
+/// folder or stream, and whether Windows keeps the name for a device.
+pub(super) fn clean_file_name(name: &str) -> (String, bool) {
+    let clean: String = name
         .chars()
         .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
         .take(80)
@@ -405,6 +405,12 @@ pub fn lnk_file_name(group_name: &str, group_id: &str) -> String {
     let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || numbered("COM")
         || numbered("LPT");
+    (clean.to_string(), reserved)
+}
+
+/// File name for a group's shortcut. The unique group id keeps names apart that had to be changed.
+pub fn lnk_file_name(group_name: &str, group_id: &str) -> String {
+    let (clean, reserved) = clean_file_name(group_name);
     if clean == group_name && !clean.is_empty() && !reserved {
         format!("{clean}.lnk")
     } else if reserved {

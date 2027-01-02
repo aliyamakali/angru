@@ -46,6 +46,7 @@ use crate::model::{
 };
 use crate::platform::apps::scan_installed_shortcuts;
 use crate::platform::dwm::{apply_window_style, compute_flyout_rect, compute_resized_rect};
+use crate::platform::export::{desktop_folder, export_shortcut};
 use crate::platform::shell::{
     app_file_filter, icon_file_filter, is_system_dark_mode,
     launch_item, launch_system_shortcut, load_hicon_from_ico, open_file_location,
@@ -55,13 +56,13 @@ use crate::platform::shell::{
 use crate::platform::{dpi_scale, to_wide_null, window_title_for_group, WINDOW_CLASS_NAME};
 use crate::ui::dialogs::{
     ask_close_tab, ask_show_own_tabs, confirm_and_install_update, confirm_tab_delete, explain_last_tab,
-    CloseChoice, DeleteButton, show_edit_item_dialog, show_input_dialog,
+    CloseChoice, DeleteButton, show_edit_item_dialog, show_input_dialog, tell_shortcut_failed,
     show_installed_apps_dialog, show_settings_dialog, show_storage_issues, show_update_event,
 };
 use crate::ui::layout::{
     compute_layout, height_for_tabs, height_with_tab_row, middle_clicked_tab, MIN_WINDOW_HEIGHT, HitTarget, Layout, LayoutInput, TabSlot,
 };
-use crate::ui::renderer::{DrawContext, Renderer};
+use crate::ui::renderer::{DrawContext, Fonts, Renderer};
 use crate::update::{Updater, WM_APP_UPDATE};
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -351,7 +352,7 @@ impl AppState {
             return;
         };
         let title = self.strings.tab_rename;
-        let input = show_input_dialog(self.hwnd, title, &tab.name, tab.emoji.as_deref(), self.strings);
+        let input = show_input_dialog(self.hwnd, title, &tab.name, tab.emoji.as_deref(), false, self.strings);
         if let (Some((name, emoji)), Some(t)) = (input, self.group.tabs.get_mut(tab_idx)) {
             t.name = name;
             t.emoji = emoji;
@@ -1043,6 +1044,8 @@ impl AppState {
             };
             append_menu_str(menu, 1, self.strings.ctx_open);
             append_menu_str(menu, 2, self.strings.ctx_open_location);
+            append_menu_str(menu, 9, self.strings.ctx_save_to_desktop);
+            append_menu_str(menu, 10, self.strings.ctx_save_to_folder);
             if !is_virtual {
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
                 append_menu_str(
@@ -1085,6 +1088,17 @@ impl AppState {
             match cid {
                 1 => self.launch_tile_index(item_idx),
                 2 => open_file_location(&item.target),
+                9 | 10 => {
+                    let dir = if cid == 9 { desktop_folder() } else { pick_folder_dialog(self.hwnd) };
+                    let result = match dir {
+                        Some(dir) => export_shortcut(&item, &dir, &self.paths.root),
+                        None if cid == 9 => Err("Desktop".to_string()),
+                        None => Ok(()),
+                    };
+                    if let Err(detail) = result {
+                        tell_shortcut_failed(self.hwnd, self.strings, &detail);
+                    }
+                }
                 8 => {
                     if let Some(items) = self.active_items_mut() {
                         if let Some(slot) = items.get_mut(item_idx) {
@@ -1154,6 +1168,7 @@ impl AppState {
                         self.strings.ctx_set_emoji,
                         &item.name,
                         current_em,
+                        true,
                         self.strings,
                     ) {
                         if let Some(old_k) = item.icon_cache_key() {
@@ -1450,7 +1465,7 @@ impl AppState {
     fn create_new_tab(&mut self) {
         self.modal_open = true;
         if let Some((name, emoji)) =
-            show_input_dialog(self.hwnd, self.strings.tab_new, "", None, self.strings)
+            show_input_dialog(self.hwnd, self.strings.tab_new, "", None, false, self.strings)
         {
             let base_id = sanitize_slug(&name);
             let mut unique_id = base_id.clone();
@@ -1659,6 +1674,8 @@ unsafe fn append_menu_str(
 
 pub fn run_flyout(opts: LaunchOptions) -> i32 {
     unsafe {
+        // The slowest part that does not need the window, so it runs beside the rest.
+        let fonts = Fonts::start_loading();
         let _ = opts.paths_check();
         let config = opts.data_paths.load_config();
         let strings = get_strings(&config.language);
@@ -1668,7 +1685,7 @@ pub fn run_flyout(opts: LaunchOptions) -> i32 {
         group.keep_one_visible(&config);
         let dark_mode = resolve_dark_mode(config.theme);
         let t_cfg_ms = opts.start_instant.elapsed().as_secs_f64() * 1000.0;
-        let renderer = match Renderer::new() {
+        let renderer = match Renderer::new(fonts) {
             Ok(r) => r,
             Err(_) => return 1,
         };

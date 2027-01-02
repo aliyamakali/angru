@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::thread::JoinHandle;
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, HWND};
+use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, HWND};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F,
     D2D_SIZE_U,
@@ -30,6 +31,9 @@ use crate::icons::IconCache;
 use crate::model::{IconSpec, ItemKind, ShortcutItem, SortMode, TileSize, ViewMode};
 use crate::ui::layout::{HitTarget, Layout, RectF, TabDisplayMode, TabSlot, UPDATE_BTN_WIDE};
 use crate::ui::theme::{select_palette, Palette};
+
+/// Icons kept on the drawing surface, each of about 36 KB. More than one view shows.
+const MAX_BITMAPS: usize = 192;
 
 pub struct DrawContext<'a> {
     pub dark_mode: bool,
@@ -60,9 +64,17 @@ pub struct DrawContext<'a> {
 
 pub struct Renderer {
     d2d_factory: ID2D1Factory,
-    dwrite_factory: IDWriteFactory,
     target: Option<ID2D1HwndRenderTarget>,
     brush: Option<ID2D1SolidColorBrush>,
+    /// Still loading until the first frame.
+    loading: Option<JoinHandle<windows::core::Result<Fonts>>>,
+    fonts: Option<Fonts>,
+    bitmaps: HashMap<String, Option<ID2D1Bitmap>>,
+}
+
+/// DirectWrite with the text formats of the window.
+pub struct Fonts {
+    dwrite_factory: IDWriteFactory,
     fmt_ui: IDWriteTextFormat,
     fmt_ui_bold: IDWriteTextFormat,
     fmt_list_meta: IDWriteTextFormat,
@@ -73,14 +85,19 @@ pub struct Renderer {
     fmt_emoji_md: IDWriteTextFormat,
     fmt_emoji_sm: IDWriteTextFormat,
     fmt_emoji_xs: IDWriteTextFormat,
-    bitmaps: HashMap<String, Option<ID2D1Bitmap>>,
 }
 
-impl Renderer {
-    pub fn new() -> windows::core::Result<Self> {
+// SAFETY: DirectWrite objects may be used from any thread, and only one thread has them at a time.
+unsafe impl Send for Fonts {}
+
+impl Fonts {
+    /// Loads the fonts on a thread of its own.
+    pub fn start_loading() -> JoinHandle<windows::core::Result<Fonts>> {
+        std::thread::spawn(Self::load)
+    }
+
+    fn load() -> windows::core::Result<Self> {
         unsafe {
-            let d2d_factory: ID2D1Factory =
-                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let dwrite_factory: IDWriteFactory =
                 DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
 
@@ -175,11 +192,14 @@ impl Renderer {
                 false,
             )?;
 
+            // Opens the font files now and not in the first frame.
+            for (text, fmt) in [("Ag", &fmt_ui), ("📌", &fmt_emoji_xs)] {
+                let wide: Vec<u16> = text.encode_utf16().collect();
+                let layout = dwrite_factory.CreateTextLayout(&wide, fmt, 100.0, 30.0)?;
+                let _ = layout.GetMetrics(&mut Default::default());
+            }
             Ok(Self {
-                d2d_factory,
                 dwrite_factory,
-                target: None,
-                brush: None,
                 fmt_ui,
                 fmt_ui_bold,
                 fmt_list_meta,
@@ -190,9 +210,38 @@ impl Renderer {
                 fmt_emoji_md,
                 fmt_emoji_sm,
                 fmt_emoji_xs,
+            })
+        }
+    }
+}
+
+impl Renderer {
+    pub fn new(fonts: JoinHandle<windows::core::Result<Fonts>>) -> windows::core::Result<Self> {
+        unsafe {
+            let d2d_factory: ID2D1Factory =
+                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            Ok(Self {
+                d2d_factory,
+                target: None,
+                brush: None,
+                loading: Some(fonts),
+                fonts: None,
                 bitmaps: HashMap::new(),
             })
         }
+    }
+
+    /// Waits for the fonts.
+    fn take_fonts(&mut self) -> windows::core::Result<()> {
+        if let Some(job) = self.loading.take() {
+            self.fonts = Some(job.join().map_err(|_| windows::core::Error::from(E_FAIL))??);
+        }
+        if self.fonts.is_some() { Ok(()) } else { Err(E_FAIL.into()) }
+    }
+
+    /// Only for drawing, which starts after `take_fonts`.
+    fn fonts(&self) -> &Fonts {
+        self.fonts.as_ref().expect("fonts are loaded before drawing")
     }
 
     pub fn invalidate_bitmap(&mut self, key: &str) {
@@ -241,6 +290,7 @@ impl Renderer {
                 &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
                 None,
             )?;
+            self.take_fonts()?;
             self.target = Some(rt);
             self.brush = Some(brush);
         }
@@ -271,6 +321,15 @@ impl Renderer {
         let brush = self.brush.as_ref().unwrap().clone();
 
         unsafe {
+            // Before the drawing starts, because uploads in the middle of it are slower.
+            let vp = ctx.layout.grid_viewport;
+            for tile in &ctx.layout.tiles {
+                if tile.rect.bottom() >= vp.y && tile.rect.y <= vp.bottom() {
+                    if let Some(item) = ctx.items.get(tile.item_index) {
+                        let _ = self.get_or_create_bitmap(&rt, icon_cache, item);
+                    }
+                }
+            }
             rt.BeginDraw();
             let clear = if ctx.has_backdrop {
                 D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
@@ -403,7 +462,7 @@ impl Renderer {
 
             let fg = if is_active { p.text_primary } else { p.text_secondary };
             if tab.display_mode == TabDisplayMode::IconOnly {
-                draw_text(rt, brush, &label_owned, &self.fmt_emoji_sm, tab.rect, fg, true);
+                draw_text(rt, brush, &label_owned, &self.fonts().fmt_emoji_sm, tab.rect, fg, true);
             } else {
                 let text_rect = if tab.target == TabSlot::NewTab {
                     tab.rect
@@ -415,7 +474,7 @@ impl Renderer {
                         tab.rect.h,
                     )
                 };
-                draw_text(rt, brush, &label_owned, &self.fmt_small, text_rect, fg, true);
+                draw_text(rt, brush, &label_owned, &self.fonts().fmt_small, text_rect, fg, true);
             }
         }
 
@@ -438,7 +497,7 @@ impl Renderer {
             p.pill_bg
         };
         fill_round_rect(rt, brush, lay.pin_btn_rect, 5.0, pin_bg);
-        draw_text(rt, brush, "📌", &self.fmt_emoji_xs, lay.pin_btn_rect, p.text_primary, true);
+        draw_text(rt, brush, "📌", &self.fonts().fmt_emoji_xs, lay.pin_btn_rect, p.text_primary, true);
 
         let set_bg = if *ctx.hovered == HitTarget::SettingsButton {
             p.pill_hover
@@ -447,7 +506,7 @@ impl Renderer {
         };
         fill_round_rect(rt, brush, lay.settings_btn_rect, 5.0, set_bg);
         // The color glyph is nearly invisible on the light theme.
-        draw_text(rt, brush, "⚙", &self.fmt_emoji_xs, lay.settings_btn_rect, p.text_primary, ctx.dark_mode);
+        draw_text(rt, brush, "⚙", &self.fonts().fmt_emoji_xs, lay.settings_btn_rect, p.text_primary, ctx.dark_mode);
     }
 
     /// Row 2: Full-width compact search box.
@@ -482,7 +541,7 @@ impl Renderer {
         );
 
         let mag_rect = RectF::new(lay.search_rect.x + 4.0, lay.search_rect.y, 20.0, lay.search_rect.h);
-        draw_text(rt, brush, "🔍", &self.fmt_emoji_xs, mag_rect, p.text_secondary, true);
+        draw_text(rt, brush, "🔍", &self.fonts().fmt_emoji_xs, mag_rect, p.text_secondary, true);
 
         let text_pad_right = if lay.search_clear_rect.w > 0.0 { 24.0 } else { 6.0 };
         let text_rect = RectF::new(
@@ -492,9 +551,9 @@ impl Renderer {
             lay.search_rect.h,
         );
         if ctx.search_query.is_empty() {
-            draw_text(rt, brush, ctx.strings.search_placeholder, &self.fmt_ui, text_rect, p.text_secondary, false);
+            draw_text(rt, brush, ctx.strings.search_placeholder, &self.fonts().fmt_ui, text_rect, p.text_secondary, false);
         } else {
-            draw_text(rt, brush, ctx.search_query, &self.fmt_ui, text_rect, p.text_primary, false);
+            draw_text(rt, brush, ctx.search_query, &self.fonts().fmt_ui, text_rect, p.text_primary, false);
         }
 
         // Crisp vertical text caret (zero timer / zero idle CPU)
@@ -502,7 +561,7 @@ impl Renderer {
             let caret_offset = if ctx.search_query.is_empty() {
                 0.0
             } else {
-                self.measure_text_width(ctx.search_query, &self.fmt_ui, text_rect.w)
+                self.measure_text_width(ctx.search_query, &self.fonts().fmt_ui, text_rect.w)
             };
             let cx = (text_rect.x + caret_offset + 1.0).clamp(text_rect.x, text_rect.right() - 1.0);
             brush.SetColor(&p.accent);
@@ -519,7 +578,7 @@ impl Renderer {
             if *ctx.hovered == HitTarget::SearchClear {
                 fill_round_rect(rt, brush, lay.search_clear_rect, 4.0, p.pill_hover);
             }
-            draw_text(rt, brush, "✕", &self.fmt_mini, lay.search_clear_rect, p.text_secondary, false);
+            draw_text(rt, brush, "✕", &self.fonts().fmt_mini, lay.search_clear_rect, p.text_secondary, false);
         }
 
         draw_hline(rt, brush, 0.0, lay.width, lay.top_bar_rect.bottom(), p.divider);
@@ -538,11 +597,11 @@ impl Renderer {
         if count_w >= 64.0 {
             let count_str = format!("{} {}", lay.tiles.len(), ctx.strings.items_count_label);
             let count_rect = RectF::new(8.0, lay.sub_bar_rect.y, count_w, lay.sub_bar_rect.h);
-            draw_text(rt, brush, &count_str, &self.fmt_ui_bold, count_rect, p.text_secondary, false);
+            draw_text(rt, brush, &count_str, &self.fonts().fmt_ui_bold, count_rect, p.text_secondary, false);
         } else if count_w >= 18.0 {
             let count_str = format!("{}", lay.tiles.len());
             let count_rect = RectF::new(8.0, lay.sub_bar_rect.y, count_w, lay.sub_bar_rect.h);
-            draw_text(rt, brush, &count_str, &self.fmt_ui_bold, count_rect, p.text_secondary, false);
+            draw_text(rt, brush, &count_str, &self.fonts().fmt_ui_bold, count_rect, p.text_secondary, false);
         }
 
         // Mini search-bar toggle button ('🔍')
@@ -558,7 +617,7 @@ impl Renderer {
         if st_hov {
             stroke_round_rect(rt, brush, lay.search_toggle_rect, 4.0, p.accent, 1.0);
         }
-        draw_text(rt, brush, "🔍", &self.fmt_emoji_xs, lay.search_toggle_rect, p.text_primary, true);
+        draw_text(rt, brush, "🔍", &self.fonts().fmt_emoji_xs, lay.search_toggle_rect, p.text_primary, true);
 
         // Mini '+' add button on the far left of the sort icons
         let add_hov = *ctx.hovered == HitTarget::AddButton;
@@ -573,7 +632,7 @@ impl Renderer {
             if add_hov {
                 stroke_round_rect(rt, brush, lay.add_btn_rect, 4.0, p.accent, 1.0);
             }
-            draw_text(rt, brush, "+", &self.fmt_small, lay.add_btn_rect, p.accent, false);
+            draw_text(rt, brush, "+", &self.fonts().fmt_small, lay.add_btn_rect, p.accent, false);
         }
 
         // Subtle separator before the sort icons
@@ -602,7 +661,7 @@ impl Renderer {
                 SortMode::Manual => ("⋮⋮", false),
             };
             let fg = if active { p.accent } else { p.text_secondary };
-            draw_text(rt, brush, glyph, &self.fmt_mini, sb.rect, fg, use_emoji);
+            draw_text(rt, brush, glyph, &self.fonts().fmt_mini, sb.rect, fg, use_emoji);
         }
 
         // Subtle separator between sort icons and size/view toggles
@@ -629,7 +688,7 @@ impl Renderer {
                 rt,
                 brush,
                 ctx.tile_size.short_label(),
-                &self.fmt_mini,
+                &self.fonts().fmt_mini,
                 lay.tile_size_btn_rect,
                 p.text_secondary,
                 false,
@@ -644,7 +703,7 @@ impl Renderer {
             ViewMode::Grid => "☰",
             ViewMode::List => "▦",
         };
-        draw_text(rt, brush, vt_glyph, &self.fmt_small, lay.view_toggle_rect, p.text_secondary, false);
+        draw_text(rt, brush, vt_glyph, &self.fonts().fmt_small, lay.view_toggle_rect, p.text_secondary, false);
     }
 
     unsafe fn draw_content(
@@ -665,7 +724,7 @@ impl Renderer {
                 }
                 let hint_y = add_r.bottom() + 10.0;
                 let msg_rect = RectF::new(vp.x + 20.0, hint_y, (vp.w - 40.0).max(60.0), (vp.bottom() - hint_y - 10.0).max(32.0));
-                draw_text(rt, brush, ctx.strings.empty_drop_hint, &self.fmt_small, msg_rect, p.text_secondary, false);
+                draw_text(rt, brush, ctx.strings.empty_drop_hint, &self.fonts().fmt_small, msg_rect, p.text_secondary, false);
             } else {
                 let msg = if !ctx.search_query.is_empty() {
                     ctx.strings.no_results
@@ -673,7 +732,7 @@ impl Renderer {
                     ctx.strings.empty_desktop_hint
                 };
                 let msg_rect = RectF::new(vp.x + 20.0, vp.y + 30.0, (vp.w - 40.0).max(60.0), (vp.h - 60.0).max(40.0));
-                draw_text(rt, brush, msg, &self.fmt_small, msg_rect, p.text_secondary, false);
+                draw_text(rt, brush, msg, &self.fonts().fmt_small, msg_rect, p.text_secondary, false);
             }
         } else {
             for hdr in &ctx.layout.section_headers {
@@ -681,7 +740,7 @@ impl Renderer {
                     continue;
                 }
                 let text = format!("{}  ({})", hdr.label, hdr.count);
-                draw_text(rt, brush, &text, &self.fmt_ui_bold, hdr.rect, p.accent, false);
+                draw_text(rt, brush, &text, &self.fonts().fmt_ui_bold, hdr.rect, p.accent, false);
             }
 
             match ctx.view_mode {
@@ -762,7 +821,7 @@ impl Renderer {
 
             if item.pinned {
                 let badge = RectF::new(tile.rect.right() - 14.0, tile.rect.y + 1.0, 12.0, 12.0);
-                draw_text(rt, brush, "📌", &self.fmt_emoji_xs, badge, p.accent, true);
+                draw_text(rt, brush, "📌", &self.fonts().fmt_emoji_xs, badge, p.accent, true);
             }
 
             let label_y = icon_rect.bottom() + 2.0;
@@ -772,7 +831,7 @@ impl Renderer {
                 (tile.rect.w - 2.0).max(16.0),
                 (tile.rect.bottom() - label_y - 1.0).max(12.0),
             );
-            draw_text(rt, brush, &item.name, &self.fmt_tile_label, label_rect, p.text_primary, false);
+            draw_text(rt, brush, &item.name, &self.fonts().fmt_tile_label, label_rect, p.text_primary, false);
         }
     }
 
@@ -822,7 +881,7 @@ impl Renderer {
                 (tile.rect.right() - icon_rect.right() - 14.0 - meta_w).max(30.0),
                 tile.rect.h,
             );
-            draw_text(rt, brush, &item.name, &self.fmt_ui, label_rect, p.text_primary, false);
+            draw_text(rt, brush, &item.name, &self.fonts().fmt_ui, label_rect, p.text_primary, false);
 
             if meta_w > 0.0 {
                 let meta = if item.pinned {
@@ -831,7 +890,7 @@ impl Renderer {
                     item.subgroup.trim().to_string()
                 };
                 let meta_rect = RectF::new(tile.rect.right() - meta_w - 6.0, tile.rect.y, meta_w, tile.rect.h);
-                draw_text(rt, brush, meta.trim(), &self.fmt_list_meta, meta_rect, p.text_secondary, true);
+                draw_text(rt, brush, meta.trim(), &self.fonts().fmt_list_meta, meta_rect, p.text_secondary, true);
             }
         }
     }
@@ -853,15 +912,15 @@ impl Renderer {
         match ctx.view_mode {
             ViewMode::Grid => {
                 let plus_rect = RectF::new(add_r.x, add_r.y + 4.0, add_r.w, add_r.h * 0.56);
-                draw_text(rt, brush, "+", &self.fmt_emoji_md, plus_rect, p.accent, false);
+                draw_text(rt, brush, "+", &self.fonts().fmt_emoji_md, plus_rect, p.accent, false);
                 let lbl_rect = RectF::new(add_r.x + 2.0, add_r.y + add_r.h * 0.60, (add_r.w - 4.0).max(16.0), add_r.h * 0.34);
-                draw_text(rt, brush, ctx.strings.btn_add, &self.fmt_small, lbl_rect, p.text_secondary, false);
+                draw_text(rt, brush, ctx.strings.btn_add, &self.fonts().fmt_small, lbl_rect, p.text_secondary, false);
             }
             ViewMode::List => {
                 let plus_rect = RectF::new(add_r.x + 6.0, add_r.y, 20.0, add_r.h);
-                draw_text(rt, brush, "+", &self.fmt_small, plus_rect, p.accent, false);
+                draw_text(rt, brush, "+", &self.fonts().fmt_small, plus_rect, p.accent, false);
                 let lbl_rect = RectF::new(add_r.x + 34.0, add_r.y, (add_r.w - 42.0).max(40.0), add_r.h);
-                draw_text(rt, brush, ctx.strings.btn_add, &self.fmt_ui, lbl_rect, p.text_secondary, false);
+                draw_text(rt, brush, ctx.strings.btn_add, &self.fonts().fmt_ui, lbl_rect, p.text_secondary, false);
             }
         }
     }
@@ -880,11 +939,11 @@ impl Renderer {
         match &item.icon {
             IconSpec::Emoji(em) if !em.trim().is_empty() => {
                 let fmt = if small {
-                    &self.fmt_emoji_sm
+                    &self.fonts().fmt_emoji_sm
                 } else if emoji_lg {
-                    &self.fmt_emoji_lg
+                    &self.fonts().fmt_emoji_lg
                 } else {
-                    &self.fmt_emoji_md
+                    &self.fonts().fmt_emoji_md
                 };
                 draw_text(rt, brush, em.trim(), fmt, icon_rect, p.text_primary, true);
             }
@@ -905,11 +964,11 @@ impl Renderer {
                         ItemKind::App => "📦",
                     };
                     let fmt = if small {
-                        &self.fmt_emoji_sm
+                        &self.fonts().fmt_emoji_sm
                     } else if emoji_lg {
-                        &self.fmt_emoji_lg
+                        &self.fonts().fmt_emoji_lg
                     } else {
-                        &self.fmt_emoji_md
+                        &self.fonts().fmt_emoji_md
                     };
                     draw_text(rt, brush, fallback, fmt, icon_rect, p.text_primary, true);
                 }
@@ -933,7 +992,7 @@ impl Renderer {
             let hovered = *ctx.hovered == HitTarget::UpdateNotice;
             fill_round_rect(rt, brush, upd, 5.0, if hovered { p.pill_hover } else { p.pill_bg });
             let text = if upd.w >= UPDATE_BTN_WIDE { label } else { "↑" };
-            draw_text(rt, brush, text, &self.fmt_mini, upd, p.accent, true);
+            draw_text(rt, brush, text, &self.fonts().fmt_mini, upd, p.accent, true);
         }
 
         let status_left = if upd.w > 0.0 { upd.right() + 6.0 } else { 10.0 };
@@ -945,7 +1004,7 @@ impl Renderer {
         if status_right > status_left + 20.0 {
             if let Some(hint) = ctx.status_hint {
                 let srect = RectF::new(status_left, lay.footer_rect.y, status_right - status_left, lay.footer_rect.h);
-                draw_text(rt, brush, hint, &self.fmt_ui, srect, p.text_secondary, false);
+                draw_text(rt, brush, hint, &self.fonts().fmt_ui, srect, p.text_secondary, false);
             }
         }
 
@@ -953,13 +1012,14 @@ impl Renderer {
             if *ctx.hovered == HitTarget::SystemShortcut(btn.kind) {
                 fill_round_rect(rt, brush, btn.rect, 5.0, p.pill_hover);
             }
-            draw_text(rt, brush, btn.kind.emoji(), &self.fmt_emoji_xs, btn.rect, p.text_primary, true);
+            draw_text(rt, brush, btn.kind.emoji(), &self.fonts().fmt_emoji_xs, btn.rect, p.text_primary, true);
         }
     }
 
     unsafe fn measure_text_width(&self, text: &str, fmt: &IDWriteTextFormat, max_w: f32) -> f32 {
         let wide: Vec<u16> = text.encode_utf16().collect();
         if let Ok(layout) = self
+            .fonts()
             .dwrite_factory
             .CreateTextLayout(&wide, fmt, max_w.max(1.0), 30.0)
         {
@@ -1006,6 +1066,11 @@ impl Renderer {
             )
             .ok()
         });
+        icon_cache.free_pixels(&key);
+        if self.bitmaps.len() >= MAX_BITMAPS {
+            // A long list leaves many behind. Notes of missing icons stay.
+            self.bitmaps.retain(|_, b| b.is_none());
+        }
         self.bitmaps.insert(key, bmp.clone());
         bmp
     }

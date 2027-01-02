@@ -56,7 +56,7 @@ Pencerede üç bölüm olabilir: kendi gruplarınız, Masaüstü sekmesi ve Baş
 
 Kendi sekmelerinizi tek tek de gizleyebilirsiniz. Tarayıcılardaki gibi **sekmeye fare tekerleğiyle tıklayın** ya da sağ tıklayıp **Bu Sekmeyi Gizle**’yi seçin. angru önce onay ister. Geri getirmek için sekmeyi Ayarlar’dan yeniden açın.
 
-**Ad değiştirme, gizleme ve silme**, sekmelerinizin sağ tık menüsünde bir aradadır. Ayarlar’da da seçili sekmenin adını değiştirebilir ya da sekmeyi silebilirsiniz; Kaydet’e basana kadar hiçbir şey değişmez. Açık sekmeye çift tıklamak ya da F2 de adını değiştirir. Sık kullanılan emojilerin olduğu küçük bir pencere, sekmeleri ve kısayolları işaretlemenize yardım eder. Kendi sekmelerinizin sonuncusu gizlenebilir ama silinemez.
+**Ad değiştirme, gizleme ve silme**, sekmelerinizin sağ tık menüsünde bir aradadır. Ayarlar’da da seçili sekmenin adını değiştirebilir ya da sekmeyi silebilirsiniz; Kaydet’e basana kadar hiçbir şey değişmez. Açık sekmeye çift tıklamak ya da F2 de adını değiştirir. Sık kullanılan emojilerin olduğu küçük bir pencere, sekmeleri ve kısayolları işaretlemenize yardım eder. Emoji istenen her yerde kendiliğinden açılır. Kendi sekmelerinizin sonuncusu gizlenebilir ama silinemez.
 
 **Gizlemek hiçbir şeyi silmez.** Sekmeler, kısayollar, sıralama ve ayarlar aynen geri gelir. En az bir sekme her zaman görünür kalır. Tek sekme kalınca sekme satırı kalkar ve pencere biraz daha küçülür.
 
@@ -78,6 +78,7 @@ Kendi sekmelerinizi tek tek de gizleyebilirsiniz. Tarayıcılardaki gibi **sekme
 - Görev çubuğu simgesi gruptaki ilk dört kısayoldan oluşur; kısayollar değişince angru simgeyi yeniler
 - Program, kısayol, dosya, klasör ya da bağlantıyı pencereye sürükleyerek ekleyin veya kurulu programlardan seçin
 - Sürükleyerek sıralanan sekmeler; her sekmenin kendi görünümü (ızgara ya da liste), simge boyutu ve sıralaması: en son, gruplu, A–Z ya da sizin sıranız
+- İstediğiniz öğeyi normal bir Windows kısayolu olarak kaydedin: sağ tıklayıp **Masaüstüne Kısayol Oluştur** ya da **Klasöre Kısayol Kaydet**’i seçin. Yeni kısayol angru olmadan da çalışır, var olan bir dosyanın üzerine yazılmaz
 - Her dilde arama; işaretleri yazmasanız da olur: `cop` *Çöp Kutusu*’nu, `cafe` *Café*’yi, `елка` *Ёлка*’yı, hiragana da katakanayı bulur
 - Arama, Masaüstü ve Başlat Menüsü sekmelerinde açıktır; kendi sekmelerinizde 🔍 ya da Ctrl+F ile açılır
 - Masaüstündeki asıl kısayolu silseniz de program kurulu kaldığı sürece angru’daki çalışır

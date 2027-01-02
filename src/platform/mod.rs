@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod dwm;
+pub mod export;
 pub mod remote_path;
 pub mod shell;
 

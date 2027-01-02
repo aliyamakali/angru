@@ -56,7 +56,7 @@ A window can have three sections: your own groups, the Desktop tab and the Start
 
 You can also hide your own tabs one by one. **Click a tab with the mouse wheel**, as in a browser, or right-click it and choose **Hide This Tab**. angru asks first. To bring a tab back, turn it on again in Settings.
 
-**Rename, hide and delete** are together in the right-click menu of each of your tabs. In Settings you can also rename or delete the selected tab; nothing changes until you press Save. A double click on the open tab or F2 renames it. A small window with common emoji helps you mark tabs and shortcuts. The last of your own tabs can be hidden but not deleted.
+**Rename, hide and delete** are together in the right-click menu of each of your tabs. In Settings you can also rename or delete the selected tab; nothing changes until you press Save. A double click on the open tab or F2 renames it. A small window with common emoji helps you mark tabs and shortcuts. It opens by itself wherever an emoji is asked for. The last of your own tabs can be hidden but not deleted.
 
 **Hiding deletes nothing.** Tabs, shortcuts, order and settings come back as they were. At least one tab always stays visible. With a single tab, the tab row disappears and the window gets a little smaller.
 
@@ -78,6 +78,7 @@ You can also hide your own tabs one by one. **Click a tab with the mouse wheel**
 - Taskbar icon made from the first four shortcuts of the group; angru refreshes it when they change
 - Add items by dragging programs, shortcuts, files, folders or links onto the window, or pick from installed programs
 - Tabs you can drag into order, each with its own view (grid or list), icon size and sorting: most recent, grouped, A–Z or your own order
+- Save any item as an ordinary Windows shortcut: right-click it and choose **Create Desktop Shortcut** or **Save Shortcut to Folder**. The new shortcut works without angru, and an existing file is never replaced
 - Search in every language, with marks optional: `cafe` finds *Café*, `cop` finds *Çöp Kutusu*, `елка` finds *Ёлка*, and hiragana finds katakana
 - Search is on in the Desktop and Start Menu tabs; in your own tabs turn it on with 🔍 or Ctrl+F
 - Deleting the original desktop shortcut does not break the one in angru, as long as the program is still installed

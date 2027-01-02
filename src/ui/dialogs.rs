@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Controls::{
-    InitCommonControlsEx, ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, LVCF_WIDTH, LVCOLUMNW, LVIF_STATE,
+    InitCommonControlsEx, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, LVCF_WIDTH, LVCOLUMNW, LVIF_STATE,
     LVIF_TEXT, LVIS_STATEIMAGEMASK, LVITEMW, LVM_DELETEALLITEMS, LVM_GETITEMSTATE, LVM_INSERTCOLUMNW,
     LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMSTATE, LVN_ITEMCHANGED,
     LVS_EX_CHECKBOXES, LVS_EX_FULLROWSELECT, LVS_NOCOLUMNHEADER, LVS_REPORT, LVS_SHOWSELALWAYS,
@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindow, LoadCursorW, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
     TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON,
-    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, GetPropW, RemovePropW, SetPropW, WM_LBUTTONUP, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
     CW_USEDEFAULT, ES_AUTOHSCROLL, GWLP_USERDATA, HMENU, HWND_TOPMOST, IDCANCEL, IDC_ARROW, IDOK, IDYES, MB_DEFBUTTON2,
     MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, MB_TOPMOST,
     MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MSG,
@@ -177,6 +177,11 @@ pub(super) unsafe fn register_dialog_class(
     name: &str,
     proc_fn: windows::Win32::UI::WindowsAndMessaging::WNDPROC,
 ) -> Vec<u16> {
+    // Loads the current Windows controls, which are not loaded at startup.
+    let _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+        dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+        dwICC: ICC_STANDARD_CLASSES,
+    });
     let class_w = to_wide_null(name);
     let wc = WNDCLASSW {
         lpfnWndProc: proc_fn,
@@ -232,6 +237,14 @@ pub(super) unsafe fn run_modal_loop(owner: HWND, dlg: HWND) {
     let _ = SetForegroundWindow(owner);
 }
 
+const OFFER_PROP: PCWSTR = windows::core::w!("angru_offer");
+
+/// The first click into the empty field also presses `button`, which opens the emoji window. Only
+/// the first, so that a field left empty there can still be typed in.
+unsafe fn offer_on_click(field: HWND, button: usize) {
+    let _ = SetPropW(field, OFFER_PROP, windows::Win32::Foundation::HANDLE(button as *mut _));
+}
+
 /// Runs messages until `dlg` is gone. On return `dlg` is always destroyed, because its
 /// `GWLP_USERDATA` points at state on the caller's stack. A `WM_QUIT` seen here is posted again
 /// so that every outer loop, and finally the main loop, ends too.
@@ -251,6 +264,13 @@ unsafe fn pump_modal_messages(dlg: HWND) {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if msg.message == WM_LBUTTONUP && msg.hwnd != dlg && IsWindow(msg.hwnd).as_bool() {
+            let button = GetPropW(msg.hwnd, OFFER_PROP).0 as usize;
+            if button != 0 && get_text(msg.hwnd).is_empty() {
+                let _ = RemovePropW(msg.hwnd, OFFER_PROP);
+                let _ = PostMessageW(dlg, WM_COMMAND, WPARAM(button), LPARAM(0));
+            }
+        }
     }
 }
 
@@ -267,6 +287,10 @@ pub fn show_storage_issues(owner: HWND, paths: &DataPaths, strings: &Strings) {
         };
         message_box(owner, &text, MB_OK | MB_ICONWARNING);
     }
+}
+
+pub fn tell_shortcut_failed(owner: HWND, strings: &Strings, detail: &str) {
+    message_box(owner, &format!("{}\n{detail}", strings.err_shortcut_failed), MB_OK | MB_ICONWARNING);
 }
 
 fn message_box(owner: HWND, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
@@ -476,11 +500,13 @@ struct InputDialogState {
     result_emoji: Option<String>,
 }
 
+/// Asks for a name and an emoji. `pick_now` opens the emoji window at once.
 pub fn show_input_dialog(
     owner: HWND,
     title: &str,
     initial_name: &str,
     initial_emoji: Option<&str>,
+    pick_now: bool,
     strings: &'static Strings,
 ) -> Option<(String, Option<String>)> {
     unsafe {
@@ -554,6 +580,7 @@ pub fn show_input_dialog(
             s,
         );
         let _ = ctrl(dlg, hinst, "BUTTON", EMOJI_BUTTON, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 130, 85, 40, 26, 103, font, s);
+        offer_on_click(emoji_edit, 103);
         let _ = ctrl(
             dlg,
             hinst,
@@ -593,6 +620,10 @@ pub fn show_input_dialog(
         };
         SetWindowLongPtrW(dlg, GWLP_USERDATA, &mut state as *mut _ as isize);
         center_on_owner(dlg, owner, win_w, win_h);
+        if pick_now {
+            // Runs once the dialog is on the screen.
+            let _ = PostMessageW(dlg, WM_COMMAND, WPARAM(103), LPARAM(0));
+        }
         run_modal_loop(owner, dlg);
         let _ = DeleteObject(font);
 
@@ -861,6 +892,8 @@ struct EditDlgState {
     radio_emoji: HWND,
     custom_path_edit: HWND,
     emoji_edit: HWND,
+    /// The emoji window opened by itself for the current choice of "Emoji".
+    emoji_offered: bool,
     strings: &'static Strings,
     accepted: bool,
     updated: ShortcutItem,
@@ -938,6 +971,7 @@ pub fn show_edit_item_dialog(
         let emoji_edit = ctrl(dlg, hinst, "EDIT", emoji_initial, WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | WS_BORDER_FLAG, 186, 310, 96, 24, 206, font, s);
 
         let _ = ctrl(dlg, hinst, "BUTTON", EMOJI_BUTTON, WS_TABSTOP.0 | BS_PUSHBUTTON as u32, 288, 309, 40, 26, 213, font, s);
+        offer_on_click(emoji_edit, 213);
 
         match &item.icon {
             IconSpec::Auto => {
@@ -964,6 +998,7 @@ pub fn show_edit_item_dialog(
             radio_emoji,
             custom_path_edit,
             emoji_edit,
+            emoji_offered: false,
             strings,
             accepted: false,
             updated: item.clone(),
@@ -1029,6 +1064,15 @@ unsafe extern "system" fn edit_dlg_proc(
                         SendMessageW(st.radio_emoji, BM_SETCHECK, WPARAM(BST_UNCHECKED), LPARAM(0));
                     }
                     return LRESULT(0);
+                } else if (id == 220 || id == 221) && !is_checked(st.radio_emoji) {
+                    st.emoji_offered = false;
+                } else if id == 222 {
+                    // Without an emoji yet, choosing "Emoji" asks for one. Windows also reports a
+                    // click when the focus comes back to the button, hence only once.
+                    if !st.emoji_offered && get_text(st.emoji_edit).trim().is_empty() {
+                        st.emoji_offered = true;
+                        let _ = PostMessageW(hwnd, WM_COMMAND, WPARAM(213), LPARAM(0));
+                    }
                 } else if id == 213 {
                     if pick_emoji_into(st.emoji_edit, hwnd, st.strings) {
                         // Without an emoji the icon of the program is used again.
@@ -1474,7 +1518,7 @@ impl SettingsDlgState {
             return;
         };
         let (name, emoji) = (tab.name.clone(), tab.emoji.clone());
-        let Some(input) = show_input_dialog(hwnd, strings.tab_rename, &name, emoji.as_deref(), strings) else {
+        let Some(input) = show_input_dialog(hwnd, strings.tab_rename, &name, emoji.as_deref(), false, strings) else {
             return;
         };
         if let Some(tab) = self.shown_group().and_then(|(_, g)| g.tabs.get_mut(i)) {
@@ -1568,7 +1612,7 @@ unsafe extern "system" fn settings_dlg_proc(
                 if id == 440 {
                     // Create new group
                     if let Some((name, emoji)) =
-                        show_input_dialog(hwnd, st.strings.btn_new_group, "", None, st.strings)
+                        show_input_dialog(hwnd, st.strings.btn_new_group, "", None, false, st.strings)
                     {
                         let slug = st.paths.unique_group_id(&name, &st.active_group_id);
                         let mut grp = crate::model::GroupData::new_with_default_tab(

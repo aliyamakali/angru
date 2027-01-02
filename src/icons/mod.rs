@@ -122,6 +122,14 @@ impl IconCache {
         self.memory.get(key).and_then(|o| o.as_ref())
     }
 
+    /// Frees the pixels once they are on the drawing surface. The disk cache still has them, and
+    /// a missing icon stays noted.
+    pub fn free_pixels(&mut self, key: &str) {
+        if matches!(self.memory.get(key), Some(Some(_))) {
+            self.memory.remove(key);
+        }
+    }
+
     /// Extracts icon from `extract_path` (e.g. the original `.lnk` or `.url`) and caches it under `key`.
     pub fn precache_from_source(&mut self, key: &str, extract_path: &str, is_custom: bool) -> bool {
         let extracted = if is_custom {
